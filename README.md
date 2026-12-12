@@ -302,7 +302,7 @@ DocVersion/
    ├─ Data/
    │  └─ AppDbContext.cs
    ├─ Hubs/
-   │  └─ EventsHub.cs
+   │  └─ EventHub.cs
    ├─ Migrations/
    ├─ Models/
    │  ├─ UserAccount.cs
