@@ -8,7 +8,12 @@ import {
 import { startSignalR } from "./signalr";
 import { getFiles } from "./files";
 
-let refreshInFlight: Promise<string | null> | null = null;
+type RefreshResult =
+  | { status: "ok"; token: string }
+  | { status: "expired" }
+  | { status: "unavailable" };
+
+let refreshInFlight: Promise<RefreshResult> | null = null;
 const textSwapTimers = new WeakMap<
   HTMLElement,
   { swap: number; cleanup: number }
@@ -108,7 +113,7 @@ export async function submitAuthForm() {
   await login();
 }
 
-async function requestTokenRefresh(): Promise<string | null> {
+async function requestTokenRefresh(): Promise<RefreshResult> {
   try {
     const response = await fetch("/api/login/refresh", {
       method: "POST",
@@ -116,24 +121,24 @@ async function requestTokenRefresh(): Promise<string | null> {
     });
 
     if (!response.ok) {
-      return null;
+      return { status: response.status === 401 ? "expired" : "unavailable" };
     }
 
     const data = await response.json();
-    const nextAccessToken = getTokenFromResponse(data);
-    if (!nextAccessToken) {
-      return null;
+    const token = getTokenFromResponse(data);
+    if (!token) {
+      return { status: "expired" };
     }
 
-    storeTokens(nextAccessToken);
-    return nextAccessToken;
+    storeTokens(token);
+    return { status: "ok", token };
   } catch (error) {
     console.error("Refresh token error:", error);
-    return null;
+    return { status: "unavailable" };
   }
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+async function refreshAccessToken(): Promise<RefreshResult> {
   if (refreshInFlight) {
     return refreshInFlight;
   }
@@ -166,13 +171,17 @@ export async function fetchWithAuth(
     return firstResponse;
   }
 
-  const refreshedToken = await refreshAccessToken();
-  if (!refreshedToken) {
+  const refresh = await refreshAccessToken();
+  if (refresh.status === "expired") {
     logout();
     return firstResponse;
   }
 
-  return fetch(input, withBearerHeader(init, refreshedToken));
+  if (refresh.status === "unavailable") {
+    return new Response(null, { status: 503 });
+  }
+
+  return fetch(input, withBearerHeader(init, refresh.token));
 }
 
 export function handleUnauthorizedResponse(response: Response): boolean {
@@ -248,7 +257,11 @@ export async function login() {
     });
 
     if (!response.ok) {
-      showModalError("Wrong email or password");
+      showModalError(
+        response.status === 429
+          ? "Too many attempts. Try again in a minute."
+          : "Wrong email or password",
+      );
       return;
     }
   } catch (error) {
@@ -299,7 +312,11 @@ export async function register() {
 
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    showModalError(data.message ?? "Could not create account");
+    showModalError(
+      response.status === 429
+        ? "Too many attempts. Try again in a minute."
+        : (data.message ?? "Could not create account"),
+    );
     return;
   }
 
