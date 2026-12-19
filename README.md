@@ -348,22 +348,22 @@ DocVersion/
 
 - .NET SDK 10
 - Node.js och npm
-- Azure resurser (eller emulatorer lokalt)
+- SQL Server LocalDB (följer med Visual Studio)
+
+Inget Azure-konto behövs. Lokalt används databasen `DocVersionDev` i LocalDB och lagringsemulatorn Azurite, som installeras med `npm install`.
 
 ### Starta
 
 ```powershell
 npm install
-npm run build
-dotnet run --project DocVersion.Server
-```
-
-Eller kör allt i watch-läge:
-
-```powershell
-npm install
 npm run dev
 ```
+
+Öppna sedan `http://localhost:5053` och registrera ett konto. `npm run dev` startar Azurite, bygger frontend och kör servern i watch-läge.
+
+Om du startar servern från Visual Studio behöver du först köra `npm run build` och sedan ha `npm run dev-storage` igång i en egen terminal.
+
+Filer sparas i `.azurite/`. Ta bort den mappen och databasen `DocVersionDev` tillsammans för att börja om från början.
 
 ---
 
@@ -392,7 +392,7 @@ Servern läser hemligheter från Azure Key Vault (`KeyVaultUrl` i `appsettings.j
 - `Jwt-Key` — JWT-signeringsnyckel
 - `AzureBlob-ConnectionString` — blob-lagring
 
-Lokalt (development) används `appsettings.Development.json` med inbäddad JWT-nyckel.
+Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället.
 
 ---
 
