@@ -21,6 +21,8 @@ class Program
     private static readonly Queue<(Func<Task> Op, int Attempts, string? Description)> failedOps = new();
     private static readonly object failedOpsLock = new();
 
+    private static readonly JsonSerializerOptions fileTreeJsonOptions = new(JsonSerializerDefaults.Web) { MaxDepth = 1024 };
+
     private const int BATCH_SIZE = 200;
     private const int BATCH_INTERVAL_MS = 500;
     private const int MAX_PARALLEL_DELETES = 8;
@@ -104,18 +106,33 @@ class Program
         return 0;
     }
 
+    private static async Task<Dictionary<string, FileMetadata>> GetServerTreeAsync(
+        HttpClient client, string serverUrl, CancellationToken token = default)
+    {
+        var response = await client.GetAsync($"{serverUrl}/api/files?recursive=true", token);
+        if (!response.IsSuccessStatusCode)
+            throw new Exception("Failed to get file list from server: " + response.StatusCode);
+
+        var files = await response.Content.ReadFromJsonAsync<Dictionary<string, FileMetadata>>(fileTreeJsonOptions, token)
+                    ?? throw new Exception("The server returned an empty file list response.");
+
+        if (files.Values.Any(entry => !entry.IsFile && entry.Content is null))
+            throw new Exception("The server does not list files in subfolders. Update DocVersion.Server first. Nothing was changed.");
+
+        return files;
+    }
+
     private static async Task Pull(HttpClient client, string serverUrl, string cwd)
     {
         MessageColor("Pulling files from server...", ConsoleColor.Blue);
 
-        var response = await client.GetAsync($"{serverUrl}/api/files");
-        if (!response.IsSuccessStatusCode)
-            throw new Exception("Failed to pull files: " + response.StatusCode);
-
-        var files = await response.Content.ReadFromJsonAsync<Dictionary<string, FileMetadata>>()
-                   ?? new Dictionary<string, FileMetadata>();
-
+        var files = await GetServerTreeAsync(client, serverUrl);
         var flatServerFiles = ToFlatList(files).ToDictionary(entry => entry.Path, entry => entry.Metadata);
+
+        var serverFilePaths = flatServerFiles.Where(entry => entry.Value.IsFile)
+            .Select(entry => entry.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var serverFolderPaths = flatServerFiles.Where(entry => !entry.Value.IsFile)
+            .Select(entry => entry.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in flatServerFiles.OrderBy(entry => entry.Value.IsFile))
         {
@@ -152,7 +169,7 @@ class Program
         foreach (var localFile in localFiles)
         {
             var relativePath = Path.GetRelativePath(cwd, localFile).Replace("\\", "/");
-            if (flatServerFiles.ContainsKey(relativePath))
+            if (serverFilePaths.Contains(relativePath))
                 continue;
 
             try
@@ -183,8 +200,7 @@ class Program
         foreach (var localDir in localDirs)
         {
             var relativeDirPath = Path.GetRelativePath(cwd, localDir).Replace("\\", "/");
-            var existsOnServerAsFolder = flatServerFiles.TryGetValue(relativeDirPath, out var metadata) && !metadata.IsFile;
-            if (existsOnServerAsFolder)
+            if (serverFolderPaths.Contains(relativeDirPath))
                 continue;
 
             try
@@ -204,13 +220,7 @@ class Program
     {
         MessageColor("Pushing files to server...", ConsoleColor.Blue);
 
-        var response = await client.GetAsync($"{serverUrl}/api/files");
-        if (!response.IsSuccessStatusCode)
-            throw new Exception("Failed to get file list from server: " + response.StatusCode);
-
-        var serverFiles = await response.Content.ReadFromJsonAsync<Dictionary<string, FileMetadata>>()
-                         ?? new Dictionary<string, FileMetadata>();
-
+        var serverFiles = await GetServerTreeAsync(client, serverUrl);
         var flatServerFiles = ToFlatList(serverFiles).ToDictionary(entry => entry.Path, entry => entry.Metadata);
 
         var localTree = FileHelper.GetFolderContent(cwd);
@@ -416,7 +426,7 @@ class Program
                 var batch = new List<string>();
                 while (batch.Count < BATCH_SIZE && pendingDeletes.TryDequeue(out var item))
                 {
-                    if (pendingSet.TryRemove(item, out _))
+                    if (pendingSet.TryRemove(item, out _) && !ExistsLocally(cwd, item))
                         batch.Add(item);
                 }
 
@@ -490,21 +500,14 @@ class Program
                     if (!pendingDeletes.IsEmpty)
                         continue;
 
-                    var response = await client.GetAsync($"{serverUrl}/api/files", cts.Token);
-                    if (!response.IsSuccessStatusCode)
-                        continue;
-
-                    var serverFiles = await response.Content.ReadFromJsonAsync<Dictionary<string, FileMetadata>>(cancellationToken: cts.Token);
-                    if (serverFiles == null)
-                        continue;
-
+                    var serverFiles = await GetServerTreeAsync(client, serverUrl, cts.Token);
                     var flatServer = ToFlatList(serverFiles).Select(x => x.Path).ToHashSet();
 
                     lock (deleteLock)
                     {
                         foreach (var deleted in processedDeletes.ToList())
                         {
-                            if (flatServer.Contains(deleted))
+                            if (flatServer.Contains(deleted) && !ExistsLocally(cwd, deleted))
                             {
                                 if (pendingSet.TryAdd(deleted, 0))
                                     pendingDeletes.Enqueue(deleted);
@@ -1292,14 +1295,25 @@ class Program
         }
     }
 
+    private static bool ExistsLocally(string cwd, string relativePath)
+    {
+        var path = Path.Combine(cwd, relativePath.Replace("/", Path.DirectorySeparatorChar.ToString()));
+        return File.Exists(path) || Directory.Exists(path);
+    }
+
+    private static bool IsBeingDeleted(string relativePath)
+    {
+        lock (deleteLock)
+        {
+            return processedDeletes.Any(deleted =>
+                relativePath.Equals(deleted, StringComparison.OrdinalIgnoreCase) ||
+                relativePath.StartsWith(deleted + "/", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     private static async Task ReconcileServerWithLocalAsync(HttpClient client, string serverUrl, string cwd, CancellationToken token)
     {
-        var resp = await client.GetAsync($"{serverUrl}/api/files", token);
-        if (!resp.IsSuccessStatusCode)
-            return;
-
-        var serverTree = await resp.Content.ReadFromJsonAsync<Dictionary<string, FileMetadata>>(cancellationToken: token)
-                        ?? new Dictionary<string, FileMetadata>();
+        var serverTree = await GetServerTreeAsync(client, serverUrl, token);
 
         var flatServerFiles = ToFlatList(serverTree)
             .Where(x => x.Metadata.IsFile)
@@ -1312,7 +1326,7 @@ class Program
 
         foreach (var serverFile in flatServerFiles)
         {
-            if (localFiles.Contains(serverFile))
+            if (localFiles.Contains(serverFile) || IsBeingDeleted(serverFile))
                 continue;
 
             var localPath = Path.Combine(cwd, serverFile.Replace("/", Path.DirectorySeparatorChar.ToString()));
