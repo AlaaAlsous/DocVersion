@@ -103,14 +103,15 @@ function sanitizePreviewHtml(html: string): string {
 
   doc
     .querySelectorAll(
-      "script, style, iframe, object, embed, link, form, input, button, textarea, select",
+      "script, style, iframe, object, embed, link, meta, base, svg, math, form, input, button, textarea, select",
     )
     .forEach((node) => node.remove());
 
   doc.querySelectorAll("*").forEach((element) => {
     for (const attr of Array.from(element.attributes)) {
       const name = attr.name.toLowerCase();
-      const value = attr.value.trim().toLowerCase();
+      // Browsers ignore control characters and whitespace inside "javascript:".
+      const value = attr.value.replace(/[\u0000-\u0020]/g, "").toLowerCase();
       if (name.startsWith("on")) {
         element.removeAttribute(attr.name);
         continue;
@@ -413,10 +414,14 @@ export async function showExcelPreview(blob: Blob) {
 
       const sheetContainer = document.createElement("div");
       sheetContainer.className = "excel-sheet";
-      sheetContainer.innerHTML = `
-        <h3>${sheetName}</h3>
-        ${html}
-      `;
+
+      const heading = document.createElement("h3");
+      heading.textContent = sheetName;
+
+      const tableContainer = document.createElement("div");
+      tableContainer.innerHTML = sanitizePreviewHtml(html);
+
+      sheetContainer.append(heading, tableContainer);
 
       container.appendChild(sheetContainer);
     });
