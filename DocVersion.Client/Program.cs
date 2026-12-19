@@ -47,7 +47,7 @@ class Program
 
         try
         {
-            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            LoginHandler? login = null;
 
             if (username != null || password != null)
             {
@@ -57,26 +57,14 @@ class Program
                     return 1;
                 }
 
-                var loginResponse = await client.PostAsJsonAsync(
-                    $"{serverUrl}/api/login",
-                    new { Email = username, User = username, Password = password });
-
-                if (!loginResponse.IsSuccessStatusCode)
-                {
-                    MessageColor("Login failed: " + loginResponse.StatusCode, ConsoleColor.Red);
-                    return 1;
-                }
-
-                var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
-                var token = loginResult?.Token;
-                if (string.IsNullOrEmpty(token))
-                {
-                    MessageColor("Login failed: No token received", ConsoleColor.Red);
-                    return 1;
-                }
-
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                login = new LoginHandler(serverUrl, username, password);
             }
+
+            using var client = login != null ? new HttpClient(login) : new HttpClient();
+            client.Timeout = TimeSpan.FromMinutes(10);
+
+            if (login != null)
+                await login.GetTokenAsync();
 
             switch (command)
             {
@@ -89,7 +77,7 @@ class Program
                     break;
 
                 case "sync":
-                    await Sync(client, serverUrl, cwd);
+                    await Sync(client, serverUrl, cwd, login);
                     break;
 
                 default:
@@ -143,7 +131,7 @@ class Program
             if (metadata.IsFile)
             {
                 MessageColor($"Pulling file: {filename} ({metadata.Bytes} bytes)", ConsoleColor.Gray);
-                var fileResponse = await client.GetAsync($"{serverUrl}/api/files/{EncodePathForApi(filename)}");
+                var fileResponse = await client.GetAsync($"{serverUrl}/api/items/{EncodePathForApi(filename)}");
                 if (!fileResponse.IsSuccessStatusCode)
                 {
                     MessageColor($"Failed to pull file {filename}: " + fileResponse.StatusCode, ConsoleColor.Red);
@@ -233,7 +221,7 @@ class Program
 
             MessageColor($"Creating folder on server: {localFolder.Path}", ConsoleColor.DarkYellow);
 
-            using var request = new HttpRequestMessage(HttpMethod.Put, $"{serverUrl}/api/files/{EncodePathForApi(localFolder.Path)}");
+            using var request = new HttpRequestMessage(HttpMethod.Put, $"{serverUrl}/api/items/{EncodePathForApi(localFolder.Path)}");
             request.Headers.Add("X-Type", "folder");
             var content = new ByteArrayContent(Array.Empty<byte>());
             content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -258,7 +246,7 @@ class Program
             try
             {
                 using var fileStream = File.OpenRead(fullLocalPath);
-                using var request = new HttpRequestMessage(HttpMethod.Put, $"{serverUrl}/api/files/{EncodePathForApi(localFile.Path)}");
+                using var request = new HttpRequestMessage(HttpMethod.Put, $"{serverUrl}/api/items/{EncodePathForApi(localFile.Path)}");
                 request.Headers.Add("X-Type", "file");
                 var streamContent = new StreamContent(fileStream);
                 streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -289,7 +277,7 @@ class Program
                 continue;
 
             MarkEcho(filename);
-            var deleteResponse = await client.DeleteAsync($"{serverUrl}/api/files/{EncodePathForApi(filename)}");
+            var deleteResponse = await client.DeleteAsync($"{serverUrl}/api/items/{EncodePathForApi(filename)}");
             if (!deleteResponse.IsSuccessStatusCode)
             {
                 MessageColor($"Failed to delete file {filename} from server: " + deleteResponse.StatusCode, ConsoleColor.Red);
@@ -307,7 +295,7 @@ class Program
             if (localPaths.Contains(foldername))
                 continue;
 
-            var deleteResponse = await client.DeleteAsync($"{serverUrl}/api/files/{EncodePathForApi(foldername)}");
+            var deleteResponse = await client.DeleteAsync($"{serverUrl}/api/items/{EncodePathForApi(foldername)}");
             if (!deleteResponse.IsSuccessStatusCode)
             {
                 MessageColor($"Failed to delete folder {foldername} from server: " + deleteResponse.StatusCode, ConsoleColor.Red);
@@ -319,22 +307,20 @@ class Program
         }
     }
 
-    private static async Task Sync(HttpClient client, string serverUrl, string cwd)
+    private static async Task Sync(HttpClient client, string serverUrl, string cwd, LoginHandler? login)
     {
         var cts = new CancellationTokenSource();
 
         MessageColor("Syncing: doing initial pull...", ConsoleColor.Blue);
         await Pull(client, serverUrl, cwd);
 
-        var token = client.DefaultRequestHeaders.Authorization?.Parameter;
-
         var connection = new HubConnectionBuilder()
             .WithUrl($"{serverUrl}/api/events/signalr", options =>
             {
-                if (!string.IsNullOrEmpty(token))
-                    options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+                if (login != null)
+                    options.AccessTokenProvider = async () => await login.GetTokenAsync();
             })
-            .WithAutomaticReconnect()
+            .WithAutomaticReconnect(new ReconnectForeverPolicy())
             .Build();
 
         int ignoringLocalChanges = 0;
@@ -443,7 +429,7 @@ class Program
                         {
                             try
                             {
-                                var resp = await client.DeleteAsync($"{serverUrl}/api/files/{EncodePathForApi(path)}", cts.Token);
+                                var resp = await client.DeleteAsync($"{serverUrl}/api/items/{EncodePathForApi(path)}", cts.Token);
                                 if (resp.IsSuccessStatusCode || resp.StatusCode == System.Net.HttpStatusCode.NotFound)
                                 {
                                     MessageColor($"[Local->Server] Deleted: {path} (Status: {resp.StatusCode})", ConsoleColor.DarkRed);
@@ -456,7 +442,7 @@ class Program
 
                                     EnqueueFailed(async () =>
                                     {
-                                        var r = await client.DeleteAsync($"{serverUrl}/api/files/{EncodePathForApi(path)}", cts.Token);
+                                        var r = await client.DeleteAsync($"{serverUrl}/api/items/{EncodePathForApi(path)}", cts.Token);
                                         if (!r.IsSuccessStatusCode && r.StatusCode != System.Net.HttpStatusCode.NotFound)
                                             throw new Exception($"Delete failed: {r.StatusCode}");
                                     }, path);
@@ -468,7 +454,7 @@ class Program
 
                                 EnqueueFailed(async () =>
                                 {
-                                    var r = await client.DeleteAsync($"{serverUrl}/api/files/{EncodePathForApi(path)}", cts.Token);
+                                    var r = await client.DeleteAsync($"{serverUrl}/api/items/{EncodePathForApi(path)}", cts.Token);
                                     if (!r.IsSuccessStatusCode && r.StatusCode != System.Net.HttpStatusCode.NotFound)
                                         throw new Exception($"Delete failed: {r.StatusCode}");
                                 }, path);
@@ -574,7 +560,7 @@ class Program
 
                             try
                             {
-                                var response = await client.GetAsync($"{serverUrl}/api/files/{EncodePathForApi(filePath)}");
+                                var response = await client.GetAsync($"{serverUrl}/api/items/{EncodePathForApi(filePath)}");
                                 response.EnsureSuccessStatusCode();
                                 EnsureDirectoryExists(localPath, Directory.GetCurrentDirectory());
                                 var content = await response.Content.ReadAsByteArrayAsync();
@@ -589,7 +575,7 @@ class Program
                                 var capturedLocal = localPath;
                                 EnqueueFailed(async () =>
                                 {
-                                    var response = await client.GetAsync($"{serverUrl}/api/files/{EncodePathForApi(capturedPath)}");
+                                    var response = await client.GetAsync($"{serverUrl}/api/items/{EncodePathForApi(capturedPath)}");
                                     response.EnsureSuccessStatusCode();
                                     EnsureDirectoryExists(capturedLocal, Directory.GetCurrentDirectory());
                                     var content = await response.Content.ReadAsByteArrayAsync();
@@ -680,7 +666,7 @@ class Program
                             try
                             {
                                 var headResp = await client.SendAsync(new HttpRequestMessage(
-                                    HttpMethod.Head, $"{serverUrl}/api/files/{EncodePathForApi(filePath)}"));
+                                    HttpMethod.Head, $"{serverUrl}/api/items/{EncodePathForApi(filePath)}"));
                                 var itemType = headResp.Headers.GetValues("X-Type").FirstOrDefault();
 
                                 if (itemType == "folder")
@@ -690,7 +676,7 @@ class Program
                                 }
                                 else
                                 {
-                                    var response = await client.GetAsync($"{serverUrl}/api/files/{EncodePathForApi(filePath)}");
+                                    var response = await client.GetAsync($"{serverUrl}/api/items/{EncodePathForApi(filePath)}");
                                     response.EnsureSuccessStatusCode();
                                     EnsureDirectoryExists(localPath, Directory.GetCurrentDirectory());
                                     var content = await response.Content.ReadAsByteArrayAsync();
@@ -709,7 +695,7 @@ class Program
                                 EnqueueFailed(async () =>
                                 {
                                     var headResp = await client.SendAsync(new HttpRequestMessage(
-                                        HttpMethod.Head, $"{serverUrl}/api/files/{EncodePathForApi(capturedPath)}"));
+                                        HttpMethod.Head, $"{serverUrl}/api/items/{EncodePathForApi(capturedPath)}"));
                                     var itemType = headResp.Headers.GetValues("X-Type").FirstOrDefault();
 
                                     if (itemType == "folder")
@@ -718,7 +704,7 @@ class Program
                                     }
                                     else
                                     {
-                                        var response = await client.GetAsync($"{serverUrl}/api/files/{EncodePathForApi(capturedPath)}");
+                                        var response = await client.GetAsync($"{serverUrl}/api/items/{EncodePathForApi(capturedPath)}");
                                         response.EnsureSuccessStatusCode();
                                         EnsureDirectoryExists(capturedLocal, Directory.GetCurrentDirectory());
                                         var content = await response.Content.ReadAsByteArrayAsync();
@@ -969,7 +955,7 @@ class Program
                             try
                             {
                                 using var request = new HttpRequestMessage(HttpMethod.Put,
-                                    $"{serverUrl}/api/files/{EncodePathForApi(relative)}");
+                                    $"{serverUrl}/api/items/{EncodePathForApi(relative)}");
                                 request.Headers.Add("X-Type", "folder");
                                 var content = new ByteArrayContent(Array.Empty<byte>());
                                 content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -987,12 +973,12 @@ class Program
                                 EnqueueFailed(async () =>
                                 {
                                     using var request = new HttpRequestMessage(HttpMethod.Put,
-                                        $"{serverUrl}/api/files/{EncodePathForApi(capturedRelative)}");
+                                        $"{serverUrl}/api/items/{EncodePathForApi(capturedRelative)}");
                                     request.Headers.Add("X-Type", "folder");
                                     var content = new ByteArrayContent(Array.Empty<byte>());
                                     content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                                     request.Content = content;
-                                    await client.SendAsync(request);
+                                    (await client.SendAsync(request)).EnsureSuccessStatusCode();
                                 }, capturedRelative);
                             }
                         }
@@ -1010,7 +996,7 @@ class Program
                             {
                                 using var stream = File.OpenRead(fullPath);
                                 using var request = new HttpRequestMessage(HttpMethod.Put,
-                                    $"{serverUrl}/api/files/{EncodePathForApi(relative)}");
+                                    $"{serverUrl}/api/items/{EncodePathForApi(relative)}");
                                 request.Headers.Add("X-Type", "file");
                                 var streamContent = new StreamContent(stream);
                                 streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -1030,12 +1016,12 @@ class Program
                                 {
                                     using var stream = File.OpenRead(capturedPath);
                                     using var request = new HttpRequestMessage(HttpMethod.Put,
-                                        $"{serverUrl}/api/files/{EncodePathForApi(capturedRelative)}");
+                                        $"{serverUrl}/api/items/{EncodePathForApi(capturedRelative)}");
                                     request.Headers.Add("X-Type", "file");
                                     var streamContent = new StreamContent(stream);
                                     streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                                     request.Content = streamContent;
-                                    await client.SendAsync(request);
+                                    (await client.SendAsync(request)).EnsureSuccessStatusCode();
                                 }, capturedRelative);
                             }
                         }
@@ -1089,7 +1075,7 @@ class Program
                         {
                             var body = await renameResp.Content.ReadAsStringAsync();
                             MessageColor($"[Local] Server rename failed ({(int)renameResp.StatusCode}): {body}. Falling back to delete+create.", ConsoleColor.Yellow);
-                            var deleteResponse = await client.DeleteAsync($"{serverUrl}/api/files/{EncodePathForApi(oldPathRel)}");
+                            var deleteResponse = await client.DeleteAsync($"{serverUrl}/api/items/{EncodePathForApi(oldPathRel)}");
                             if (deleteResponse.IsSuccessStatusCode || deleteResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
                             {
                                 MarkEcho(oldPathRel);
@@ -1098,7 +1084,7 @@ class Program
                             if (isFolder)
                             {
                                 using var folderRequest = new HttpRequestMessage(HttpMethod.Put,
-                                    $"{serverUrl}/api/files/{EncodePathForApi(newPathRel)}");
+                                    $"{serverUrl}/api/items/{EncodePathForApi(newPathRel)}");
                                 folderRequest.Headers.Add("X-Type", "folder");
                                 var content = new ByteArrayContent(Array.Empty<byte>());
                                 content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -1110,7 +1096,7 @@ class Program
                             {
                                 using var stream = File.OpenRead(e.FullPath);
                                 using var fileRequest = new HttpRequestMessage(HttpMethod.Put,
-                                    $"{serverUrl}/api/files/{EncodePathForApi(newPathRel)}");
+                                    $"{serverUrl}/api/items/{EncodePathForApi(newPathRel)}");
                                 fileRequest.Headers.Add("X-Type", "file");
                                 var streamContent = new StreamContent(stream);
                                 streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -1260,9 +1246,10 @@ class Program
         Console.ResetColor();
     }
 
-    private sealed class LoginResponse
+    private sealed class ReconnectForeverPolicy : IRetryPolicy
     {
-        public string Token { get; set; } = "";
+        public TimeSpan? NextRetryDelay(RetryContext context) =>
+            TimeSpan.FromSeconds(Math.Min(context.PreviousRetryCount * 5, 30));
     }
 
     private static void EnsureDirectoryExists(string filePath, string cwd)
@@ -1334,7 +1321,7 @@ class Program
 
             try
             {
-                var fileResp = await client.GetAsync($"{serverUrl}/api/files/{EncodePathForApi(serverFile)}", token);
+                var fileResp = await client.GetAsync($"{serverUrl}/api/items/{EncodePathForApi(serverFile)}", token);
                 if (!fileResp.IsSuccessStatusCode)
                     continue;
 
@@ -1360,7 +1347,7 @@ class Program
             {
                 using var stream = File.OpenRead(fullLocalPath);
                 using var request = new HttpRequestMessage(HttpMethod.Put,
-                    $"{serverUrl}/api/files/{EncodePathForApi(localFile)}");
+                    $"{serverUrl}/api/items/{EncodePathForApi(localFile)}");
                 request.Headers.Add("X-Type", "file");
                 var streamContent = new StreamContent(stream);
                 streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
