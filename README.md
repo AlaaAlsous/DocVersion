@@ -204,14 +204,14 @@ Systemet använder följande Azure-tjänster:
 - `POST /api/login/refresh`
 - `POST /api/login/logout`
 
-### Filer: api/files
+### Filer: api/files och api/items
 
 - `GET /api/files`
-- `GET /api/files/{path}`
-- `HEAD /api/files/{path}`
-- `POST /api/files/{path}`
-- `PUT /api/files/{path}`
-- `DELETE /api/files/{path}`
+- `GET /api/items/{path}`
+- `HEAD /api/items/{path}`
+- `POST /api/items/{path}`
+- `PUT /api/items/{path}`
+- `DELETE /api/items/{path}`
 - `POST /api/files/rename`
 - `GET /api/files/zip/{folder}`
 - `POST /api/files/upload-folder`

@@ -58,6 +58,7 @@ public class FilesController : ControllerBase
     }
 
     [HttpGet("{**filename}")]
+    [HttpGet("/api/items/{**filename}")]
     public async Task<IActionResult> GetFileContent(string filename)
     {
         var username = GetUsername();
@@ -88,6 +89,7 @@ public class FilesController : ControllerBase
     }
 
     [HttpHead("{**filename}")]
+    [HttpHead("/api/items/{**filename}")]
     public async Task<IActionResult> HeadFileContent(string filename)
     {
         var username = GetUsername();
@@ -142,6 +144,7 @@ public class FilesController : ControllerBase
     }
 
     [HttpPost("{**filename}")]
+    [HttpPost("/api/items/{**filename}")]
     public async Task<IActionResult> CreateFileAsync(string filename)
     {
         var username = GetUsername();
@@ -196,6 +199,7 @@ public class FilesController : ControllerBase
     }
 
     [HttpPut("{**filename}")]
+    [HttpPut("/api/items/{**filename}")]
     public async Task<IActionResult> UpdateFileAsync(string filename)
     {
         var username = GetUsername();
@@ -230,6 +234,7 @@ public class FilesController : ControllerBase
 
     [HttpPost("upload-folder")]
     [RequestSizeLimit(1_073_741_824)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 1_073_741_824)]
     public async Task<IActionResult> UploadFolder()
     {
         var username = GetUsername();
@@ -268,13 +273,14 @@ public class FilesController : ControllerBase
                 await _eventsHub.Clients.User(username).SendAsync("Event", (int)EventsType.FileCreated, result.File);
         }
 
-        var failed = results.Where(r => !r.Success).ToList();
-        if (failed.Count > 0)
-            return StatusCode(207, new { Message = "Some files failed", Results = results });
-        return Ok(new { Message = "Folder uploaded", Results = results });
+        var response = results.Select(r => new { r.File, r.Success, r.Error }).ToList();
+        if (response.Any(r => !r.Success))
+            return StatusCode(207, new { Message = "Some files failed", Results = response });
+        return Ok(new { Message = "Folder uploaded", Results = response });
     }
 
     [HttpDelete("{**filename}")]
+    [HttpDelete("/api/items/{**filename}")]
     public async Task<IActionResult> DeleteFileAsync(string filename)
     {
         var username = GetUsername();
@@ -428,7 +434,7 @@ public class FilesController : ControllerBase
 
         var restored = await _fileService.RestoreFromBinAsync(username, binItemId);
         if (!restored)
-            return Conflict("Could not restore. The original location may already have a file/folder at that path.");
+            return Conflict(new { Message = "Could not restore. A file with the same name already exists. Rename or delete it first." });
 
         return Ok(new { Message = "Item restored from bin" });
     }

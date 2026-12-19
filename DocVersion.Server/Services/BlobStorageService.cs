@@ -150,9 +150,13 @@ namespace DocVersion.Server.Services
                     if (string.IsNullOrWhiteSpace(folderName))
                         continue;
 
-                    if (!results.ContainsKey(folderName))
+                    if (!results.TryGetValue(folderName, out var folderEntry))
+                        folderEntry = (false, 0, null, null);
+
+                    if (!folderEntry.IsFile)
                     {
-                        results[folderName] = (false, 0, null, null);
+                        folderEntry.Bytes += item.Properties.ContentLength ?? 0;
+                        results[folderName] = folderEntry;
                     }
                 }
             }
@@ -189,9 +193,12 @@ namespace DocVersion.Server.Services
         }
 
         public async Task<List<(string Path, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>>
-            ListAllWithPropertiesAsync(string username, CancellationToken ct = default)
+            ListAllWithPropertiesAsync(string username, string? folder = null, CancellationToken ct = default)
         {
-            var prefix = $"{username}/";
+            var userPrefix = $"{username}/";
+            var prefix = string.IsNullOrWhiteSpace(folder)
+                ? userPrefix
+                : $"{userPrefix}{folder.Replace("\\", "/").TrimEnd('/')}/";
             var list = new List<(string Path, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>();
 
             await foreach (var item in _container.GetBlobsAsync(
@@ -201,7 +208,7 @@ namespace DocVersion.Server.Services
                                ct))
             {
                 list.Add((
-                    item.Name.Substring(prefix.Length),
+                    item.Name.Substring(userPrefix.Length),
                     item.Properties.ContentLength ?? 0,
                     item.Properties.CreatedOn,
                     item.Properties.LastModified));

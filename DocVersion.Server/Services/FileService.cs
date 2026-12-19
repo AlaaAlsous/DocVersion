@@ -142,22 +142,11 @@ public class FileService
             if (ShouldIgnoreFile(item.Name))
                 continue;
 
-            long bytes = item.Bytes;
-            if (!item.IsFile)
-            {
-                var allInFolder = await _blob.ListAllFilesRecursiveAsync(username, item.Name);
-                bytes = 0;
-                foreach (var blobName in allInFolder)
-                {
-                    var blobProps = await _blob.GetPropertiesAsync(username, blobName.Substring($"{username}/".Length));
-                    bytes += blobProps?.ContentLength ?? 0;
-                }
-            }
             var ext = item.IsFile ? Path.GetExtension(item.Name) : null;
             dict[item.Name] = new FileMetadata
             {
                 IsFile = item.IsFile,
-                Bytes = bytes,
+                Bytes = item.Bytes,
                 Extension = ext,
                 Created = (item.Created ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"),
                 Changed = (item.Modified ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss")
@@ -243,26 +232,12 @@ public class FileService
             };
         }
 
-        var allInFolder = await _blob.ListAllFilesRecursiveAsync(username, filename);
+        var allInFolder = await _blob.ListAllWithPropertiesAsync(username, filename);
         if (allInFolder.Count > 0)
         {
-            long totalBytes = 0;
-            DateTimeOffset? created = null;
-            DateTimeOffset? modified = null;
-            foreach (var blobName in allInFolder)
-            {
-                var blobProps = await _blob.GetPropertiesAsync(username, blobName.Substring($"{username}/".Length));
-                totalBytes += blobProps?.ContentLength ?? 0;
-                if (blobProps != null)
-                {
-                    if (created == null || blobProps.CreatedOn < created)
-                        created = blobProps.CreatedOn;
-                    if (modified == null || blobProps.LastModified > modified)
-                        modified = blobProps.LastModified;
-                }
-            }
-            var folderCreated = created ?? DateTimeOffset.UtcNow;
-            var folderChanged = modified ?? folderCreated;
+            var totalBytes = allInFolder.Sum(blob => blob.Bytes);
+            var folderCreated = allInFolder.Min(blob => blob.Created) ?? DateTimeOffset.UtcNow;
+            var folderChanged = allInFolder.Max(blob => blob.Modified) ?? folderCreated;
 
             return new FileMetadata
             {
@@ -308,23 +283,11 @@ public class FileService
             if (ShouldIgnoreFile(item.Name))
                 continue;
 
-            long bytes = item.Bytes;
-            if (!item.IsFile)
-            {
-                var fullPath = foldername + "/" + item.Name;
-                var allInSubfolder = await _blob.ListAllFilesRecursiveAsync(username, fullPath);
-                bytes = 0;
-                foreach (var blobName in allInSubfolder)
-                {
-                    var blobProps = await _blob.GetPropertiesAsync(username, blobName.Substring($"{username}/".Length));
-                    bytes += blobProps?.ContentLength ?? 0;
-                }
-            }
             var ext = item.IsFile ? Path.GetExtension(item.Name) : null;
             dict[item.Name] = new FileMetadata
             {
                 IsFile = item.IsFile,
-                Bytes = bytes,
+                Bytes = item.Bytes,
                 Extension = ext,
                 Created = (item.Created ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss"),
                 Changed = (item.Modified ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss")
@@ -674,24 +637,15 @@ public class FileService
     {
         foldername = NormalizePath(foldername);
 
-        var allBlobs = await _blob.ListAllFilesRecursiveAsync(username, foldername);
+        var allBlobs = await _blob.ListAllWithPropertiesAsync(username, foldername);
         if (allBlobs.Count == 0)
             return false;
 
         var binId = Guid.NewGuid().ToString("N");
-        long totalBytes = 0;
-        var moves = new List<(string From, string To)>();
-
-        foreach (var blobName in allBlobs)
-        {
-            var relative = blobName.Substring($"{username}/".Length);
-            var binStoragePath = $".bin/{binId}/{relative}";
-
-            var props = await _blob.GetPropertiesAsync(username, relative);
-            totalBytes += props?.ContentLength ?? 0;
-
-            moves.Add((relative, binStoragePath));
-        }
+        var totalBytes = allBlobs.Sum(blob => blob.Bytes);
+        var moves = allBlobs
+            .Select(blob => (blob.Path, $".bin/{binId}/{blob.Path}"))
+            .ToList();
 
         // Restore the history records for files inside the folder
         var histories = await _dbContext.FileHistories
@@ -733,6 +687,7 @@ public class FileService
 
         var moves = new List<(string From, string To)>();
         var histories = new List<FileHistory>();
+        var duplicatePlaceholders = new List<string>();
         var prefix = binItem.StoragePath.TrimEnd('/') + "/";
 
         if (binItem.IsFile)
@@ -751,10 +706,12 @@ public class FileService
                 var relative = fullName.Substring($"{username}/".Length);
                 var originalRelative = relative.Substring(prefix.Length);
 
-                if (await _blob.ExistsAsync(username, originalRelative))
-                    continue;
-
-                moves.Add((relative, originalRelative));
+                if (!await _blob.ExistsAsync(username, originalRelative))
+                    moves.Add((relative, originalRelative));
+                else if (ShouldIgnoreFile(originalRelative))
+                    duplicatePlaceholders.Add(relative);
+                else
+                    return false;
             }
 
             histories = await _dbContext.FileHistories
@@ -768,6 +725,9 @@ public class FileService
             _dbContext.BinItems.Remove(binItem);
             await _dbContext.SaveChangesAsync();
         });
+
+        foreach (var placeholder in duplicatePlaceholders)
+            await _blob.DeleteAsync(username, placeholder);
 
         await _hub.Clients.User(username)
             .SendAsync("Event", (int)EventsType.BinRestored, binItem.OriginalPath);
