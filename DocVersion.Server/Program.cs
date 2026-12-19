@@ -1,10 +1,7 @@
-using System.Text;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.IdentityModel.Tokens;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.SignalR;
@@ -67,16 +64,19 @@ builder.Services.AddScoped<FileService>();
 builder.Services.AddScoped<BlobStorageService>();
 builder.Services.AddHostedService<BinCleanupService>();
 builder.Services.AddSingleton<IUserIdProvider, NameUserIdProvider>();
-builder.Services.AddRateLimiter(options =>
+builder.Services.AddAuthRateLimiter();
+
+var runsInAppService = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"));
+if (runsInAppService)
 {
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("auth", limiter =>
+    // App Service puts the real client address last, and only the last entry is read, so spoofed ones are ignored.
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
-        limiter.PermitLimit = 10;
-        limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.QueueLimit = 0;
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
     });
-});
+}
 
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException("Jwt:Issuer missing.");
@@ -86,40 +86,7 @@ var jwtAudience = builder.Configuration["Jwt:Audience"]
 
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
 
-var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
-
-builder.Services
-    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = signingKey,
-            ValidIssuer = jwtIssuer,
-            ValidAudience = jwtAudience
-        };
-        options.Events = new JwtBearerEvents
-        {
-            OnMessageReceived = context =>
-            {
-                var accessToken = context.Request.Query["access_token"];
-                var path = context.HttpContext.Request.Path;
-
-                if (!string.IsNullOrEmpty(accessToken) &&
-                    path.StartsWithSegments("/api/events/signalr"))
-                {
-                    context.Token = accessToken;
-                }
-
-                return Task.CompletedTask;
-            }
-        };
-    });
-
+builder.Services.AddJwtAuthentication(jwtKey, jwtIssuer, jwtAudience);
 builder.Services.AddAuthorization();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -133,6 +100,9 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 
 var app = builder.Build();
+
+if (runsInAppService)
+    app.UseForwardedHeaders();
 
 using (var scope = app.Services.CreateScope())
 {

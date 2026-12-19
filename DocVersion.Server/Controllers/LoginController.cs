@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -13,7 +12,7 @@ namespace DocVersion.Server.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[EnableRateLimiting("auth")]
+[EnableRateLimiting(AuthSetup.LoginPolicy)]
 public class LoginController : ControllerBase
 {
     private readonly AppDbContext _db;
@@ -78,52 +77,55 @@ public class LoginController : ControllerBase
     }
 
     [HttpPost("refresh")]
+    [EnableRateLimiting(AuthSetup.SessionPolicy)]
     public async Task<IActionResult> Refresh()
     {
-        var refreshToken = Request.Cookies["refreshToken"];
-        if (string.IsNullOrWhiteSpace(refreshToken))
-            return Unauthorized();
-
-        var principal = _jwtService.ValidateRefreshToken(refreshToken);
-        if (principal is null)
-            return Unauthorized();
-
-        var tokenType = principal.FindFirstValue("token_type");
-        if (tokenType != "refresh")
-            return Unauthorized();
-
-        var email = NormalizeEmail(principal.FindFirstValue(ClaimTypes.Email));
-        if (email is null)
-            return Unauthorized();
-
-        var user = await _db.UserAccounts.FirstOrDefaultAsync(x => x.Email == email);
+        var user = await FindUserByRefreshCookieAsync();
         if (user is null)
-            return Unauthorized();
-
-        var versionClaim = principal.FindFirstValue("rtv");
-        if (!int.TryParse(versionClaim, out var tokenVersion) || tokenVersion != user.RefreshTokenVersion)
             return Unauthorized();
 
         return Ok(CreateAuthResponse(user));
     }
 
-    [Authorize]
     [HttpPost("logout")]
+    [EnableRateLimiting(AuthSetup.SessionPolicy)]
     public async Task<IActionResult> Logout()
     {
-        var email = NormalizeEmail(User.FindFirstValue(ClaimTypes.Email));
-        if (email is null)
-            return Unauthorized();
+        var user = await FindUserByEmailAsync(User.FindFirstValue(ClaimTypes.Email))
+            ?? await FindUserByRefreshCookieAsync();
 
-        var user = await _db.UserAccounts.FirstOrDefaultAsync(x => x.Email == email);
-        if (user is null)
-            return Unauthorized();
-
-        user.RefreshTokenVersion += 1;
-        await _db.SaveChangesAsync();
+        if (user is not null)
+        {
+            user.RefreshTokenVersion += 1;
+            await _db.SaveChangesAsync();
+        }
 
         ClearRefreshCookie();
         return Ok();
+    }
+
+    private async Task<UserAccount?> FindUserByEmailAsync(string? value)
+    {
+        var email = NormalizeEmail(value);
+        return email is null ? null : await _db.UserAccounts.FirstOrDefaultAsync(x => x.Email == email);
+    }
+
+    private async Task<UserAccount?> FindUserByRefreshCookieAsync()
+    {
+        var refreshToken = Request.Cookies["refreshToken"];
+        if (string.IsNullOrWhiteSpace(refreshToken))
+            return null;
+
+        var principal = _jwtService.ValidateRefreshToken(refreshToken);
+        if (principal?.FindFirstValue("token_type") != "refresh")
+            return null;
+
+        var user = await FindUserByEmailAsync(principal.FindFirstValue(ClaimTypes.Email));
+        var versionClaim = principal.FindFirstValue("rtv");
+
+        return int.TryParse(versionClaim, out var tokenVersion) && tokenVersion == user?.RefreshTokenVersion
+            ? user
+            : null;
     }
 
     private object CreateAuthResponse(UserAccount user)

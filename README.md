@@ -402,7 +402,7 @@ Lokalt (development) används `appsettings.Development.json` med inbäddad JWT-n
 - JWT med validering av issuer, audience, lifetime och signing key
 - Refresh token i HttpOnly-cookie med SameSite=Strict
 - RefreshTokenVersion för revocation vid logout
-- Rate limiter för auth (10 requests/minut)
+- Rate limiter för inloggning och registrering (10 requests/minut per IP-adress)
 - Eventflöde scoped per användare i SignalR
 - Entity Framework migrationer körs automatiskt vid startup
 
