@@ -21,6 +21,10 @@ class Program
     private static readonly Queue<(Func<Task> Op, int Attempts, string? Description)> failedOps = new();
     private static readonly object failedOpsLock = new();
 
+    private static readonly Dictionary<string, SyncedFile> syncedFiles = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> syncedEmptyFolders = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> removedByServer = new(StringComparer.OrdinalIgnoreCase);
+
     private static readonly JsonSerializerOptions fileTreeJsonOptions = new(JsonSerializerDefaults.Web) { MaxDepth = 1024 };
 
     private const int BATCH_SIZE = 200;
@@ -152,6 +156,8 @@ class Program
                 }
             }
         }
+
+        RememberSyncedItems(flatServerFiles, cwd);
 
         var localFiles = Directory.GetFiles(cwd, "*", SearchOption.AllDirectories);
         foreach (var localFile in localFiles)
@@ -900,6 +906,9 @@ class Program
                 if (Volatile.Read(ref ignoringLocalChanges) == 1)
                     return;
 
+                if (removedByServer.ContainsKey(Path.GetRelativePath(cwd, fullPath).Replace("\\", "/")))
+                    return;
+
                 await changeSemaphore.WaitAsync();
                 try
                 {
@@ -1246,6 +1255,8 @@ class Program
         Console.ResetColor();
     }
 
+    private sealed record SyncedFile(long Length, DateTime Modified, string ServerChanged);
+
     private sealed class ReconnectForeverPolicy : IRetryPolicy
     {
         public TimeSpan? NextRetryDelay(RetryContext context) =>
@@ -1298,14 +1309,118 @@ class Program
         }
     }
 
+    private static string GetLocalPath(string cwd, string relativePath) =>
+        Path.Combine(cwd, relativePath.Replace("/", Path.DirectorySeparatorChar.ToString()));
+
+    private static bool IsUnchangedSinceSync(string cwd, string relativePath)
+    {
+        var file = new FileInfo(GetLocalPath(cwd, relativePath));
+        return file.Exists &&
+               syncedFiles.TryGetValue(relativePath, out var synced) &&
+               synced.Length == file.Length &&
+               synced.Modified == file.LastWriteTimeUtc;
+    }
+
+    private static void RememberSyncedItems(Dictionary<string, FileMetadata> serverItems, string cwd)
+    {
+        syncedEmptyFolders.Clear();
+
+        foreach (var (path, metadata) in serverItems)
+        {
+            if (!metadata.IsFile)
+            {
+                if (metadata.Content is { Count: 0 } && Directory.Exists(GetLocalPath(cwd, path)))
+                    syncedEmptyFolders.Add(path);
+                continue;
+            }
+
+            var file = new FileInfo(GetLocalPath(cwd, path));
+            if (!file.Exists)
+            {
+                syncedFiles.Remove(path);
+                continue;
+            }
+
+            // A local edit counts as synced only when the server copy has changed too. Otherwise it is still waiting to be uploaded.
+            var isSynced = !syncedFiles.TryGetValue(path, out var synced) || synced.ServerChanged != metadata.Changed;
+            if (isSynced && file.Length == metadata.Bytes)
+                syncedFiles[path] = new SyncedFile(file.Length, file.LastWriteTimeUtc, metadata.Changed);
+        }
+    }
+
+    private static void DeleteItemsRemovedOnServer(Dictionary<string, FileMetadata> serverItems, string cwd)
+    {
+        removedByServer.Clear();
+
+        var serverPaths = serverItems.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var foldersToCheck = syncedEmptyFolders.Where(path => !serverPaths.Contains(path))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var path in syncedFiles.Keys.Where(path => !serverPaths.Contains(path)).ToList())
+        {
+            if (!IsUnchangedSinceSync(cwd, path))
+            {
+                syncedFiles.Remove(path);
+                continue;
+            }
+
+            for (var slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1))
+            {
+                var folder = path[..slash];
+                if (serverPaths.Contains(folder))
+                    break;
+
+                foldersToCheck.Add(folder);
+                removedByServer.TryAdd(folder, 0);
+            }
+
+            removedByServer.TryAdd(path, 0);
+            try
+            {
+                var localPath = GetLocalPath(cwd, path);
+                File.SetAttributes(localPath, FileAttributes.Normal);
+                File.Delete(localPath);
+                syncedFiles.Remove(path);
+                MessageColor($"[Reconcile] Deleted file removed on server: {path}", ConsoleColor.DarkRed);
+            }
+            catch (Exception ex)
+            {
+                MessageColor($"[Reconcile] Delete failed for {path}: {ex.Message}", ConsoleColor.Yellow);
+            }
+        }
+
+        foreach (var path in foldersToCheck.OrderByDescending(path => path.Length))
+        {
+            var localPath = GetLocalPath(cwd, path);
+            if (!Directory.Exists(localPath) || Directory.EnumerateFileSystemEntries(localPath).Any())
+                continue;
+
+            removedByServer.TryAdd(path, 0);
+            try
+            {
+                Directory.Delete(localPath);
+                MessageColor($"[Reconcile] Deleted folder removed on server: {path}", ConsoleColor.DarkRed);
+            }
+            catch (Exception ex)
+            {
+                MessageColor($"[Reconcile] Delete failed for {path}: {ex.Message}", ConsoleColor.Yellow);
+            }
+        }
+    }
+
     private static async Task ReconcileServerWithLocalAsync(HttpClient client, string serverUrl, string cwd, CancellationToken token)
     {
         var serverTree = await GetServerTreeAsync(client, serverUrl, token);
 
-        var flatServerFiles = ToFlatList(serverTree)
-            .Where(x => x.Metadata.IsFile)
-            .Select(x => x.Path)
+        var serverItems = ToFlatList(serverTree).ToDictionary(x => x.Path, x => x.Metadata);
+
+        var flatServerFiles = serverItems
+            .Where(x => x.Value.IsFile)
+            .Select(x => x.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        DeleteItemsRemovedOnServer(serverItems, cwd);
+        RememberSyncedItems(serverItems, cwd);
 
         var localFiles = Directory.GetFiles(cwd, "*", SearchOption.AllDirectories)
             .Select(p => Path.GetRelativePath(cwd, p).Replace("\\", "/"))
@@ -1337,7 +1452,7 @@ class Program
 
         foreach (var localFile in localFiles)
         {
-            if (flatServerFiles.Contains(localFile))
+            if (flatServerFiles.Contains(localFile) || IsUnchangedSinceSync(cwd, localFile))
                 continue;
 
             var fullLocalPath = Path.Combine(cwd, localFile.Replace("/", Path.DirectorySeparatorChar.ToString()));
