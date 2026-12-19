@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
@@ -14,6 +15,8 @@ namespace DocVersion.Server.Controllers;
 [Authorize]
 public class FilesController : ControllerBase
 {
+    private static readonly JsonSerializerOptions FileTreeJsonOptions = new(JsonSerializerDefaults.Web) { MaxDepth = 1024 };
+
     private readonly FileService _fileService;
     private readonly IHubContext<EventsHub> _eventsHub;
     public FilesController(FileService fileService, IHubContext<EventsHub> eventsHub)
@@ -42,10 +45,13 @@ public class FilesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetFiles()
+    public async Task<IActionResult> GetFiles([FromQuery] bool recursive = false)
     {
         var username = GetUsername();
         if (string.IsNullOrEmpty(username)) return Unauthorized();
+
+        if (recursive)
+            return new JsonResult(await _fileService.GetFileTreeAsync(username), FileTreeJsonOptions);
 
         var files = await _fileService.GetAllFilesAsync(username);
         return Ok(files);

@@ -55,16 +55,69 @@ public class FileService
 
     private static string NormalizePath(string path)
     {
-        path = path.Replace("\\", "/").TrimStart('/');
+        return path.Replace("\\", "/").TrimStart('/');
+    }
 
-        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length > 1 && parts[0].Contains("@"))
+    private static string StripUserPrefix(string username, string storagePath)
+    {
+        var prefix = $"{username}/";
+        return storagePath.StartsWith(prefix, StringComparison.Ordinal)
+            ? storagePath.Substring(prefix.Length)
+            : storagePath;
+    }
+
+    private async Task MoveBlobsAsync(string username, IReadOnlyList<(string From, string To)> moves, Func<Task> saveAsync)
+    {
+        var copied = new List<string>();
+        try
         {
-            parts = parts.Skip(1).ToArray();
-            path = string.Join("/", parts);
+            foreach (var (from, to) in moves)
+            {
+                copied.Add(to);
+                await _blob.CopyAsync(username, from, to);
+            }
+
+            await saveAsync();
+        }
+        catch
+        {
+            foreach (var path in copied)
+            {
+                try { await _blob.DeleteAsync(username, path); }
+                catch { }
+            }
+
+            throw;
         }
 
-        return path;
+        foreach (var (from, _) in moves)
+            await _blob.DeleteAsync(username, from);
+    }
+
+    private async Task MoveHistoryAsync(string username, List<FileHistory> histories, Func<string, string> getNewPath)
+    {
+        var movedIds = histories.Select(h => h.Id).ToHashSet();
+
+        foreach (var group in histories.GroupBy(h => h.FilePath).ToList())
+        {
+            var newPath = getNewPath(group.Key);
+            var existing = await _dbContext.FileHistories
+                .Where(f => f.Username == username && f.FilePath == newPath)
+                .Select(f => new { f.Id, f.Version })
+                .ToListAsync();
+
+            var offset = existing
+                .Where(f => !movedIds.Contains(f.Id))
+                .Select(f => f.Version)
+                .DefaultIfEmpty(0)
+                .Max();
+
+            foreach (var history in group)
+            {
+                history.FilePath = newPath;
+                history.Version += offset;
+            }
+        }
     }
 
     private static string ComputeSha256Hash(Stream stream)
@@ -112,6 +165,61 @@ public class FileService
         }
 
         return dict;
+    }
+
+    public async Task<Dictionary<string, FileMetadata>> GetFileTreeAsync(string username)
+    {
+        const string dateFormat = "yyyy-MM-dd HH:mm:ss";
+        var root = new Dictionary<string, FileMetadata>();
+
+        foreach (var blob in await _blob.ListAllWithPropertiesAsync(username))
+        {
+            var parts = blob.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0)
+                continue;
+
+            if (parts.Length > 1 && parts[0] is ".history" or ".bin")
+                continue;
+
+            var created = (blob.Created ?? DateTimeOffset.UtcNow).UtcDateTime.ToString(dateFormat);
+            var changed = (blob.Modified ?? DateTimeOffset.UtcNow).UtcDateTime.ToString(dateFormat);
+            var current = root;
+
+            foreach (var folderName in parts.SkipLast(1))
+            {
+                if (!current.TryGetValue(folderName, out var folder) || folder.IsFile)
+                {
+                    folder = new FileMetadata
+                    {
+                        IsFile = false,
+                        Created = created,
+                        Changed = changed,
+                        Content = new Dictionary<string, FileMetadata>()
+                    };
+                    current[folderName] = folder;
+                }
+
+                folder.Bytes += blob.Bytes;
+                if (string.CompareOrdinal(created, folder.Created) < 0) folder.Created = created;
+                if (string.CompareOrdinal(changed, folder.Changed) > 0) folder.Changed = changed;
+                current = folder.Content!;
+            }
+
+            var name = parts[^1];
+            if (ShouldIgnoreFile(name) || current.ContainsKey(name))
+                continue;
+
+            current[name] = new FileMetadata
+            {
+                IsFile = true,
+                Bytes = blob.Bytes,
+                Extension = Path.GetExtension(name),
+                Created = created,
+                Changed = changed
+            };
+        }
+
+        return root;
     }
 
     public async Task<FileMetadata?> GetFileMetadataAsync(string username, string filename)
@@ -317,21 +425,21 @@ public class FileService
                 .FirstOrDefaultAsync(cts);
 
             var nextVersion = lastVersion + 1;
-            var historyBlobName = $"{username}/.history/{filename}/{nextVersion}.bin";
+            var historyPath = $".history/{filename}/{nextVersion}-{Guid.NewGuid():N}.bin";
 
             using (currentStream)
             using (var copy = new MemoryStream())
             {
                 await currentStream.CopyToAsync(copy, cts);
                 copy.Position = 0;
-                await _blob.UploadAsync(username, historyBlobName, copy, cts);
+                await _blob.UploadAsync(username, historyPath, copy, cts);
 
                 var newVersion = new FileHistory
                 {
                     Username = username,
                     FilePath = filename,
                     Version = nextVersion,
-                    StoragePath = historyBlobName,
+                    StoragePath = $"{username}/{historyPath}",
                     SizeBytes = copy.Length,
                     CreatedAt = DateTime.UtcNow
                 };
@@ -364,7 +472,7 @@ public class FileService
             return (null!, null!);
 
         var blobName = fileVersion.StoragePath;
-        var (stream, _) = await _blob.DownloadAsync(username, blobName.Replace($"{username}/", ""), cts);
+        var (stream, _) = await _blob.DownloadAsync(username, StripUserPrefix(username, blobName), cts);
         if (stream == null)
             return (null!, null!);
 
@@ -383,7 +491,7 @@ public class FileService
             throw new InvalidOperationException("File version not found.");
 
         var blobName = fileVersion.StoragePath;
-        var (versionStream, _) = await _blob.DownloadAsync(username, blobName.Replace($"{username}/", ""), cts);
+        var (versionStream, _) = await _blob.DownloadAsync(username, StripUserPrefix(username, blobName), cts);
         if (versionStream == null)
             throw new InvalidOperationException("Stored file version not found.");
 
@@ -431,62 +539,50 @@ public class FileService
         if (await _blob.ExistsAsync(username, newFilename))
             return false;
 
-        await _blob.CopyAsync(username, oldFilename, newFilename);
-
-        var histories = _dbContext.FileHistories
+        var histories = await _dbContext.FileHistories
             .Where(f => f.Username == username && f.FilePath == oldFilename)
-            .ToList();
+            .ToListAsync();
 
-        foreach (var history in histories)
+        await MoveBlobsAsync(username, [(oldFilename, newFilename)], async () =>
         {
-            bool duplicateExists = _dbContext.FileHistories.Any(f =>
-                f.Username == username &&
-                f.FilePath == newFilename &&
-                f.Version == history.Version);
+            await MoveHistoryAsync(username, histories, _ => newFilename);
+            await _dbContext.SaveChangesAsync();
+        });
 
-            if (duplicateExists)
-                throw new InvalidOperationException(
-                    $"Det finns redan historik för '{newFilename}' med version {history.Version}.");
-        }
-
-        foreach (var history in histories)
-            history.FilePath = newFilename;
-
-        _dbContext.SaveChanges();
         return true;
     }
 
     public async Task<bool> RenameFolderAsync(string username, string oldFoldername, string newFoldername)
     {
-        oldFoldername = NormalizePath(oldFoldername);
-        newFoldername = NormalizePath(newFoldername);
+        oldFoldername = NormalizePath(oldFoldername).TrimEnd('/');
+        newFoldername = NormalizePath(newFoldername).TrimEnd('/');
+
+        if (oldFoldername.Length == 0 || newFoldername.Length == 0)
+            return false;
 
         var allBlobs = await _blob.ListAllFilesRecursiveAsync(username, oldFoldername);
         if (allBlobs.Count == 0)
             return false;
 
-        foreach (var fullName in allBlobs)
-        {
-            var relative = fullName.Substring($"{username}/".Length);
-            var newRelative = relative.Replace(
-                oldFoldername.TrimEnd('/') + "/",
-                newFoldername.TrimEnd('/') + "/");
+        if (await _blob.ExistsAsync(username, newFoldername) ||
+            (await _blob.ListAllFilesRecursiveAsync(username, newFoldername)).Count > 0)
+            return false;
 
-            await _blob.CopyAsync(username, relative, newRelative);
-        }
-
-        var histories = _dbContext.FileHistories
-            .Where(f => f.Username == username && f.FilePath.StartsWith(oldFoldername + "/"))
+        var moves = allBlobs
+            .Select(fullName => fullName.Substring($"{username}/".Length))
+            .Select(relative => (relative, newFoldername + relative.Substring(oldFoldername.Length)))
             .ToList();
 
-        foreach (var history in histories)
-        {
-            history.FilePath =
-                newFoldername.TrimEnd('/') +
-                history.FilePath.Substring(oldFoldername.Length);
-        }
+        var histories = await _dbContext.FileHistories
+            .Where(f => f.Username == username && f.FilePath.StartsWith(oldFoldername + "/"))
+            .ToListAsync();
 
-        _dbContext.SaveChanges();
+        await MoveBlobsAsync(username, moves, async () =>
+        {
+            await MoveHistoryAsync(username, histories, path => newFoldername + path.Substring(oldFoldername.Length));
+            await _dbContext.SaveChangesAsync();
+        });
+
         return true;
     }
 
@@ -554,8 +650,6 @@ public class FileService
         var binId = Guid.NewGuid().ToString("N");
         var binStoragePath = $".bin/{binId}/{filename}";
 
-        await _blob.CopyAsync(username, filename, binStoragePath);
-
         var binItem = new BinItem
         {
             Username = username,
@@ -568,7 +662,7 @@ public class FileService
         };
 
         _dbContext.BinItems.Add(binItem);
-        await _dbContext.SaveChangesAsync();
+        await MoveBlobsAsync(username, [(filename, binStoragePath)], () => _dbContext.SaveChangesAsync());
 
         await _hub.Clients.User(username)
             .SendAsync("Event", (int)EventsType.FileDeleted, filename);
@@ -586,6 +680,7 @@ public class FileService
 
         var binId = Guid.NewGuid().ToString("N");
         long totalBytes = 0;
+        var moves = new List<(string From, string To)>();
 
         foreach (var blobName in allBlobs)
         {
@@ -595,7 +690,7 @@ public class FileService
             var props = await _blob.GetPropertiesAsync(username, relative);
             totalBytes += props?.ContentLength ?? 0;
 
-            await _blob.CopyAsync(username, relative, binStoragePath);
+            moves.Add((relative, binStoragePath));
         }
 
         // Restore the history records for files inside the folder
@@ -607,9 +702,6 @@ public class FileService
         {
             history.FilePath = $".bin/{binId}/" + history.FilePath;
         }
-
-        if (histories.Count > 0)
-            await _dbContext.SaveChangesAsync();
 
         var binItem = new BinItem
         {
@@ -623,7 +715,7 @@ public class FileService
         };
 
         _dbContext.BinItems.Add(binItem);
-        await _dbContext.SaveChangesAsync();
+        await MoveBlobsAsync(username, moves, () => _dbContext.SaveChangesAsync());
 
         await _hub.Clients.User(username)
             .SendAsync("Event", (int)EventsType.FolderDeleted, foldername);
@@ -639,17 +731,20 @@ public class FileService
         if (binItem == null)
             return false;
 
+        var moves = new List<(string From, string To)>();
+        var histories = new List<FileHistory>();
+        var prefix = binItem.StoragePath.TrimEnd('/') + "/";
+
         if (binItem.IsFile)
         {
             if (await _blob.ExistsAsync(username, binItem.OriginalPath))
                 return false;
 
-            await _blob.CopyAsync(username, binItem.StoragePath, binItem.OriginalPath);
+            moves.Add((binItem.StoragePath, binItem.OriginalPath));
         }
         else
         {
             var allInBin = await _blob.ListAllFilesRecursiveAsync(username, binItem.StoragePath.TrimEnd('/'));
-            var prefix = binItem.StoragePath.TrimEnd('/') + "/";
 
             foreach (var fullName in allInBin)
             {
@@ -659,24 +754,20 @@ public class FileService
                 if (await _blob.ExistsAsync(username, originalRelative))
                     continue;
 
-                await _blob.CopyAsync(username, relative, originalRelative);
+                moves.Add((relative, originalRelative));
             }
 
-            var histories = await _dbContext.FileHistories
+            histories = await _dbContext.FileHistories
                 .Where(f => f.Username == username && f.FilePath.StartsWith(prefix))
                 .ToListAsync();
-
-            foreach (var history in histories)
-            {
-                history.FilePath = history.FilePath.Substring(prefix.Length);
-            }
-
-            if (histories.Count > 0)
-                await _dbContext.SaveChangesAsync();
         }
 
-        _dbContext.BinItems.Remove(binItem);
-        await _dbContext.SaveChangesAsync();
+        await MoveBlobsAsync(username, moves, async () =>
+        {
+            await MoveHistoryAsync(username, histories, path => path.Substring(prefix.Length));
+            _dbContext.BinItems.Remove(binItem);
+            await _dbContext.SaveChangesAsync();
+        });
 
         await _hub.Clients.User(username)
             .SendAsync("Event", (int)EventsType.BinRestored, binItem.OriginalPath);

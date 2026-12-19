@@ -59,9 +59,6 @@ namespace DocVersion.Server.Services
 
             path = path.Replace("\\", "/").TrimStart('/');
 
-            if (path.StartsWith(username + "/", StringComparison.OrdinalIgnoreCase))
-                path = path.Substring(username.Length + 1);
-
             return $"{username}/{path}";
         }
 
@@ -153,9 +150,6 @@ namespace DocVersion.Server.Services
                     if (string.IsNullOrWhiteSpace(folderName))
                         continue;
 
-                    if (folderName.Equals(username, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
                     if (!results.ContainsKey(folderName))
                     {
                         results[folderName] = (false, 0, null, null);
@@ -194,6 +188,28 @@ namespace DocVersion.Server.Services
             return list;
         }
 
+        public async Task<List<(string Path, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>>
+            ListAllWithPropertiesAsync(string username, CancellationToken ct = default)
+        {
+            var prefix = $"{username}/";
+            var list = new List<(string Path, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>();
+
+            await foreach (var item in _container.GetBlobsAsync(
+                               BlobTraits.None,
+                               BlobStates.None,
+                               prefix,
+                               ct))
+            {
+                list.Add((
+                    item.Name.Substring(prefix.Length),
+                    item.Properties.ContentLength ?? 0,
+                    item.Properties.CreatedOn,
+                    item.Properties.LastModified));
+            }
+
+            return list;
+        }
+
         public async Task<BlobProperties?> GetPropertiesAsync(string username, string path, CancellationToken ct = default)
         {
             var blobName = NormalizeBlobName(username, path);
@@ -222,18 +238,20 @@ namespace DocVersion.Server.Services
             if (!exists.Value)
                 throw new InvalidOperationException("Source blob does not exist.");
 
-            var copyOperation = await dest.StartCopyFromUriAsync(source.Uri, cancellationToken: ct);
+            await dest.StartCopyFromUriAsync(source.Uri, cancellationToken: ct);
 
             while (true)
             {
                 var props = await dest.GetPropertiesAsync(cancellationToken: ct);
+                if (props.Value.CopyStatus == CopyStatus.Success)
+                    return;
+
                 if (props.Value.CopyStatus != CopyStatus.Pending)
-                    break;
+                    throw new InvalidOperationException(
+                        $"Copy to '{destPath}' did not complete: {props.Value.CopyStatus} {props.Value.CopyStatusDescription}");
 
                 await Task.Delay(200, ct);
             }
-
-            await source.DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: ct);
         }
     }
 }
