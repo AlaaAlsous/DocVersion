@@ -14,25 +14,35 @@ using DocVersion.Server.Data;
 
 
 var builder = WebApplication.CreateBuilder(args);
-var keyVaultUrl = builder.Configuration["KeyVaultUrl"]
-    ?? throw new InvalidOperationException("KeyVaultUrl missing.");
+var keyVaultUrl = builder.Configuration["KeyVaultUrl"];
 
-var credential = builder.Environment.IsDevelopment()
-    ? new DefaultAzureCredential(new DefaultAzureCredentialOptions
-    {
-        ExcludeManagedIdentityCredential = true
-    })
-    : new DefaultAzureCredential();
+if (!string.IsNullOrEmpty(keyVaultUrl))
+{
+    var credential = builder.Environment.IsDevelopment()
+        ? new DefaultAzureCredential(new DefaultAzureCredentialOptions
+        {
+            ExcludeManagedIdentityCredential = true
+        })
+        : new DefaultAzureCredential();
 
-var secretClient = new SecretClient(new Uri(keyVaultUrl), credential);
+    var secretClient = new SecretClient(new Uri(keyVaultUrl), credential);
 
-var sqlSecret = await secretClient.GetSecretAsync("SqlConnectionString");
-var connectionString = sqlSecret.Value.Value;
+    var sqlSecret = await secretClient.GetSecretAsync("SqlConnectionString");
+    builder.Configuration["SqlConnectionString"] = sqlSecret.Value.Value;
 
-var jwtSecret = await secretClient.GetSecretAsync("Jwt-Key");
-var jwtKey = jwtSecret.Value.Value;
+    var jwtSecret = await secretClient.GetSecretAsync("Jwt-Key");
+    builder.Configuration["Jwt:Key"] = jwtSecret.Value.Value;
+}
+else if (!builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException("KeyVaultUrl missing.");
+}
 
-builder.Configuration["Jwt:Key"] = jwtKey;
+var connectionString = builder.Configuration["SqlConnectionString"]
+    ?? throw new InvalidOperationException("SqlConnectionString missing.");
+
+var jwtKey = builder.Configuration["Jwt:Key"]
+    ?? throw new InvalidOperationException("Jwt:Key missing.");
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(connectionString, sqlOptions =>
