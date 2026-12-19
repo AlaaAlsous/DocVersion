@@ -213,6 +213,7 @@ export function revokePreviewObjectUrl(): void {
 
 export function resetPreviewSurface(): void {
   revokePreviewObjectUrl();
+  state.isEditMode = false;
   dom.fileContentBody.innerHTML = "";
   dom.fileContentBody.classList.remove(
     "media-preview",

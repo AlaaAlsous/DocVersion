@@ -41,27 +41,42 @@ export async function startSignalR() {
       return parts.join("/");
     };
 
+    const warnWhileEditing = async (
+      refreshes: Promise<void>[],
+      message: string,
+    ) => {
+      await Promise.all(refreshes);
+      if (state.isEditMode && !state.isSaving) showErrorMessage(message);
+    };
+
+    const fileName = getFileNameFromPath(path);
+    const isInCurrentFolder = getParentPath(path) === state.currentPath;
+    const isOpenFile = isInCurrentFolder && fileName === state.currentFileName;
+
     switch (type) {
       case 0:
       case 1:
-        if (shouldRefreshCurrentPath(path)) {
-          void getFiles(state.currentPath);
-        }
         {
-          const fileName = getFileNameFromPath(path);
-          const parentPath = getParentPath(path);
-          if (
-            parentPath === state.currentPath &&
-            fileName === state.currentFileName
-          ) {
-            void showFileContent(fileName);
+          const refreshes: Promise<void>[] = [];
+          if (shouldRefreshCurrentPath(path)) {
+            refreshes.push(getFiles(state.currentPath));
           }
+
           if (
+            isInCurrentFolder &&
             state.activeHistoryFileName &&
-            parentPath === state.currentPath &&
             fileName === state.activeHistoryFileName
           ) {
-            void getFilesHistory(state.activeHistoryFileName);
+            refreshes.push(getFilesHistory(state.activeHistoryFileName));
+          }
+
+          if (isOpenFile && !state.isEditMode) {
+            void showFileContent(state.currentFileName);
+          } else if (isOpenFile && !state.isSaving) {
+            void warnWhileEditing(
+              refreshes,
+              "This file was changed elsewhere. Your unsaved text is kept.",
+            );
           }
         }
         break;
@@ -69,15 +84,17 @@ export async function startSignalR() {
       case 5:
       case 7:
         {
-          const fileName = getFileNameFromPath(path);
-          const parentPath = getParentPath(path);
+          const refreshes = shouldRefreshCurrentPath(path)
+            ? [getFiles(state.currentPath)]
+            : [];
 
-          if (shouldRefreshCurrentPath(path)) {
-            void getFiles(state.currentPath);
-          }
-
-          if (parentPath === state.currentPath && fileName === state.currentFileName) {
+          if (isOpenFile && !state.isEditMode) {
             import("./auth").then((m) => m.resetDetailsPanels());
+          } else if (isOpenFile) {
+            void warnWhileEditing(
+              refreshes,
+              "This file was deleted elsewhere. Save to create it again.",
+            );
           }
 
           if (dom.binPanel && dom.binPanel.style.display !== "none") {

@@ -44,7 +44,11 @@ export function renderFileList() {
     state.currentPath && state.activeHistoryFileName
       ? `${state.currentPath}/${state.activeHistoryFileName}`
       : state.activeHistoryFileName;
-  if (state.currentFileName && !fileNames.includes(state.currentFileName)) {
+  if (
+    state.currentFileName &&
+    !state.isEditMode &&
+    !fileNames.includes(state.currentFileName)
+  ) {
     if (dom.fileContentTitle) dom.fileContentTitle.textContent = "";
     if (dom.fileContentBody) dom.fileContentBody.textContent = "";
     if (dom.fileContentTextarea) dom.fileContentTextarea.value = "";

@@ -26,7 +26,7 @@ export async function getFiles(path = "") {
   showSpinner();
   try {
     const encodedPath = toApiPath(path);
-    const url = encodedPath ? `/api/files/${encodedPath}` : "/api/files";
+    const url = encodedPath ? `/api/items/${encodedPath}` : "/api/files";
     const response = await fetchWithAuth(url);
 
     if (handleUnauthorizedResponse(response)) {
@@ -58,7 +58,7 @@ export async function showFileContent(fileName: string, contextLabel = "") {
 
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedFilePath}`);
+    const response = await fetchWithAuth(`/api/items/${encodedFilePath}`);
 
     if (handleUnauthorizedResponse(response)) {
       hideSpinner();
@@ -101,8 +101,9 @@ export async function saveFile() {
   }
 
   showSpinner();
+  state.isSaving = true;
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedFilePath}`, {
+    const response = await fetchWithAuth(`/api/items/${encodedFilePath}`, {
       method: "PUT",
       headers: {
         "Content-Type": "text/plain",
@@ -135,6 +136,8 @@ export async function saveFile() {
   } catch (error) {
     hideSpinner();
     showErrorMessage("Error saving file");
+  } finally {
+    state.isSaving = false;
   }
 }
 
@@ -153,7 +156,7 @@ export async function uploadFile() {
 
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedPath}`, {
+    const response = await fetchWithAuth(`/api/items/${encodedPath}`, {
       method: "PUT",
       headers: {
         "X-Type": "file",
@@ -193,7 +196,7 @@ export async function downloadFile(file: string) {
   const encodedFilePath = toApiPath(filePath);
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedFilePath}`);
+    const response = await fetchWithAuth(`/api/items/${encodedFilePath}`);
 
     if (handleUnauthorizedResponse(response)) {
       hideSpinner();
@@ -239,7 +242,7 @@ export async function createFolder() {
 
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedPath}`, {
+    const response = await fetchWithAuth(`/api/items/${encodedPath}`, {
       method: "POST",
       headers: {
         "X-Type": "folder",
@@ -285,7 +288,7 @@ export async function uploadFolder() {
     const encodedPath = toApiPath(
       state.currentPath ? `${state.currentPath}/${first}` : first,
     );
-    const res = await fetchWithAuth(`/api/files/${encodedPath}`, {
+    const res = await fetchWithAuth(`/api/items/${encodedPath}`, {
       method: "HEAD",
     });
     if (res.ok && res.headers.get("X-Type") === "folder") {
@@ -319,14 +322,27 @@ export async function uploadFolder() {
     if (!response.ok) {
       hideSpinner();
       const data = await response.json().catch(() => ({}));
-      showErrorMessage(data?.Message || "Failed to upload folder");
+      showErrorMessage(data?.message || "Failed to upload folder");
       return;
     }
+    const { results } = (await response.json()) as {
+      results: { file: string; success: boolean }[];
+    };
+    const failed = results.filter((result) => !result.success);
+
     dom.folderInput.value = "";
     dom.folderInputName.textContent = "";
     await getFiles(state.currentPath);
     hideSpinner();
-    showSuccessMessage("Folder uploaded!");
+    if (failed.length > 0) {
+      const names = failed.slice(0, 3).map((result) => result.file);
+      const more = failed.length > 3 ? ", …" : "";
+      showErrorMessage(
+        `${failed.length} of ${results.length} files were not uploaded: ${names.join(", ")}${more}`,
+      );
+    } else {
+      showSuccessMessage("Folder uploaded!");
+    }
   } catch (error) {
     hideSpinner();
     showErrorMessage("Error uploading folder");
@@ -418,7 +434,7 @@ export async function createFile() {
   const encodedPath = toApiPath(path);
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedPath}`, {
+    const response = await fetchWithAuth(`/api/items/${encodedPath}`, {
       method: "POST",
       headers: {
         "X-Type": "file",
@@ -453,7 +469,7 @@ export async function deleteItem(item: string) {
 
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedPath}`, {
+    const response = await fetchWithAuth(`/api/items/${encodedPath}`, {
       method: "DELETE",
     });
 
@@ -487,7 +503,7 @@ export async function showItemMetadata(itemName: string) {
 
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/files/${encodedItemPath}`, {
+    const response = await fetchWithAuth(`/api/items/${encodedItemPath}`, {
       method: "HEAD",
     });
 
@@ -659,9 +675,10 @@ export async function renameItem(
     }
     await getFiles(state.currentPath);
     if (!isFolder && newName) {
-      await showItemMetadata(newName);
-      await showFileContent(newName);
-      await getFilesHistory(newName);
+      const newFileName = newName.split("/").pop() ?? newName;
+      await showItemMetadata(newFileName);
+      await showFileContent(newFileName);
+      await getFilesHistory(newFileName);
     }
     hideSpinner();
     if (prevName && nextName) {

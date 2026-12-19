@@ -50,6 +50,7 @@ export const state = {
   activeHistoryEntries: [] as any[],
   historyCursor: -1,
   isEditMode: false,
+  isSaving: false,
   currentFileIsEditable: false,
   errorMessageTimeoutId: null as any,
   modalErrorTimeoutId: null as any,
