@@ -16,6 +16,11 @@ export function closeFileHistory() {
   dom.historyBox.style.display = "none";
 }
 
+// The newest entry is the current version, so stepping back starts at the second one.
+function getOlderCursor() {
+  return state.historyCursor < 0 ? 1 : state.historyCursor + 1;
+}
+
 export function updateHistoryNavigationUi() {
   const statusEl = dom.historyBox.querySelector("#historyNavStatus");
   const backBtn = dom.historyBox.querySelector("#historyBackBtn");
@@ -23,8 +28,7 @@ export function updateHistoryNavigationUi() {
 
   if (!statusEl || !backBtn || !forwardBtn) return;
 
-  const canGoOlder =
-    state.historyCursor + 1 < state.activeHistoryEntries.length;
+  const canGoOlder = getOlderCursor() < state.activeHistoryEntries.length;
   const canGoNewer = state.historyCursor >= 0;
 
   statusEl.textContent =
@@ -73,8 +77,9 @@ export async function navigateHistory(direction: number) {
   if (state.isEditMode) return;
 
   if (direction < 0) {
-    if (state.historyCursor + 1 >= state.activeHistoryEntries.length) return;
-    state.historyCursor += 1;
+    const olderCursor = getOlderCursor();
+    if (olderCursor >= state.activeHistoryEntries.length) return;
+    state.historyCursor = olderCursor;
     await showHistoryVersionContent(
       state.activeHistoryFileName,
       state.activeHistoryEntries[state.historyCursor].version,
@@ -82,7 +87,7 @@ export async function navigateHistory(direction: number) {
   } else if (direction > 0) {
     if (state.historyCursor < 0) return;
 
-    if (state.historyCursor === 0) {
+    if (state.historyCursor <= 1) {
       state.historyCursor = -1;
       await showFileContent(state.activeHistoryFileName);
     } else {
