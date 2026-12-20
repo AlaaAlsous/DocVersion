@@ -21,8 +21,12 @@ class Program
     private static readonly Queue<(Func<Task> Op, int Attempts, string? Description)> failedOps = new();
     private static readonly object failedOpsLock = new();
 
-    private static readonly Dictionary<string, SyncedFile> syncedFiles = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> syncedEmptyFolders = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly SyncState syncState = new();
+    private static readonly HashSet<string> ignoredFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "desktop.ini", "Thumbs.db", "ehthumbs.db", ".DS_Store", ".folder", "__folder_placeholder"
+    };
+
     private static readonly ConcurrentDictionary<string, byte> removedByServer = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions fileTreeJsonOptions = new(JsonSerializerDefaults.Web) { MaxDepth = 1024 };
@@ -69,6 +73,8 @@ class Program
 
             if (login != null)
                 await login.GetTokenAsync();
+
+            syncState.Load(serverUrl, username, cwd);
 
             switch (command)
             {
@@ -126,6 +132,9 @@ class Program
         var serverFolderPaths = flatServerFiles.Where(entry => !entry.Value.IsFile)
             .Select(entry => entry.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var pulledItems = new Dictionary<string, FileMetadata>(flatServerFiles);
+        syncState.Files.Clear();
+
         foreach (var file in flatServerFiles.OrderBy(entry => entry.Value.IsFile))
         {
             var filename = file.Key;
@@ -139,6 +148,7 @@ class Program
                 if (!fileResponse.IsSuccessStatusCode)
                 {
                     MessageColor($"Failed to pull file {filename}: " + fileResponse.StatusCode, ConsoleColor.Red);
+                    pulledItems.Remove(filename);
                     continue;
                 }
 
@@ -157,7 +167,8 @@ class Program
             }
         }
 
-        RememberSyncedItems(flatServerFiles, cwd);
+        RememberSyncedItems(pulledItems, cwd);
+        syncState.Save();
 
         var localFiles = Directory.GetFiles(cwd, "*", SearchOption.AllDirectories);
         foreach (var localFile in localFiles)
@@ -317,8 +328,8 @@ class Program
     {
         var cts = new CancellationTokenSource();
 
-        MessageColor("Syncing: doing initial pull...", ConsoleColor.Blue);
-        await Pull(client, serverUrl, cwd);
+        MessageColor("Syncing: comparing local files with the server...", ConsoleColor.Blue);
+        await SyncChangesSinceLastRunAsync(client, serverUrl, cwd);
 
         var connection = new HubConnectionBuilder()
             .WithUrl($"{serverUrl}/api/events/signalr", options =>
@@ -896,11 +907,6 @@ class Program
             const int debounceMs = 1000;
             var changeSemaphore = new SemaphoreSlim(1, 1);
 
-            var ignoredFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "desktop.ini", "Thumbs.db", ".DS_Store"
-            };
-
             async Task HandleChange(string fullPath, WatcherChangeTypes type)
             {
                 if (Volatile.Read(ref ignoringLocalChanges) == 1)
@@ -1255,8 +1261,6 @@ class Program
         Console.ResetColor();
     }
 
-    private sealed record SyncedFile(long Length, DateTime Modified, string ServerChanged);
-
     private sealed class ReconnectForeverPolicy : IRetryPolicy
     {
         public TimeSpan? NextRetryDelay(RetryContext context) =>
@@ -1316,35 +1320,36 @@ class Program
     {
         var file = new FileInfo(GetLocalPath(cwd, relativePath));
         return file.Exists &&
-               syncedFiles.TryGetValue(relativePath, out var synced) &&
+               syncState.Files.TryGetValue(relativePath, out var synced) &&
                synced.Length == file.Length &&
                synced.Modified == file.LastWriteTimeUtc;
     }
 
     private static void RememberSyncedItems(Dictionary<string, FileMetadata> serverItems, string cwd)
     {
-        syncedEmptyFolders.Clear();
+        syncState.EmptyFolders.Clear();
 
         foreach (var (path, metadata) in serverItems)
         {
             if (!metadata.IsFile)
             {
                 if (metadata.Content is { Count: 0 } && Directory.Exists(GetLocalPath(cwd, path)))
-                    syncedEmptyFolders.Add(path);
+                    syncState.EmptyFolders.Add(path);
                 continue;
             }
 
             var file = new FileInfo(GetLocalPath(cwd, path));
             if (!file.Exists)
             {
-                syncedFiles.Remove(path);
+                syncState.Files.Remove(path);
                 continue;
             }
 
-            // A local edit counts as synced only when the server copy has changed too. Otherwise it is still waiting to be uploaded.
-            var isSynced = !syncedFiles.TryGetValue(path, out var synced) || synced.ServerChanged != metadata.Changed;
+            // When only one side has changed, that change is still waiting to be uploaded or downloaded.
+            var isSynced = !syncState.Files.TryGetValue(path, out var synced) ||
+                           (synced.ServerChanged != metadata.Changed && !IsUnchangedSinceSync(cwd, path));
             if (isSynced && file.Length == metadata.Bytes)
-                syncedFiles[path] = new SyncedFile(file.Length, file.LastWriteTimeUtc, metadata.Changed);
+                syncState.Files[path] = new SyncedFile(file.Length, file.LastWriteTimeUtc, metadata.Changed);
         }
     }
 
@@ -1353,14 +1358,14 @@ class Program
         removedByServer.Clear();
 
         var serverPaths = serverItems.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var foldersToCheck = syncedEmptyFolders.Where(path => !serverPaths.Contains(path))
+        var foldersToCheck = syncState.EmptyFolders.Where(path => !serverPaths.Contains(path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var path in syncedFiles.Keys.Where(path => !serverPaths.Contains(path)).ToList())
+        foreach (var path in syncState.Files.Keys.Where(path => !serverPaths.Contains(path)).ToList())
         {
             if (!IsUnchangedSinceSync(cwd, path))
             {
-                syncedFiles.Remove(path);
+                syncState.Files.Remove(path);
                 continue;
             }
 
@@ -1380,7 +1385,7 @@ class Program
                 var localPath = GetLocalPath(cwd, path);
                 File.SetAttributes(localPath, FileAttributes.Normal);
                 File.Delete(localPath);
-                syncedFiles.Remove(path);
+                syncState.Files.Remove(path);
                 MessageColor($"[Reconcile] Deleted file removed on server: {path}", ConsoleColor.DarkRed);
             }
             catch (Exception ex)
@@ -1408,6 +1413,119 @@ class Program
         }
     }
 
+    private static async Task PutItemAsync(HttpClient client, string serverUrl, string path, HttpContent content, string type)
+    {
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{serverUrl}/api/items/{EncodePathForApi(path)}")
+        {
+            Content = content
+        };
+        request.Headers.Add("X-Type", type);
+
+        using var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task UploadLocalFileAsync(HttpClient client, string serverUrl, string cwd, string path)
+    {
+        await using var stream = File.OpenRead(GetLocalPath(cwd, path));
+        await PutItemAsync(client, serverUrl, path, new StreamContent(stream), "file");
+        syncState.Files.Remove(path);
+        MessageColor($"Uploaded: {path}", ConsoleColor.Green);
+    }
+
+    private static string GetConflictPath(string localPath)
+    {
+        var name = $"{Path.GetFileNameWithoutExtension(localPath)} (conflict {DateTime.Now:yyyy-MM-dd HHmmss}){Path.GetExtension(localPath)}";
+        return Path.Combine(Path.GetDirectoryName(localPath)!, name);
+    }
+
+    private static async Task SyncServerFileAsync(
+        HttpClient client, string serverUrl, string cwd, string path, FileMetadata metadata)
+    {
+        var localPath = GetLocalPath(cwd, path);
+        var existsLocally = File.Exists(localPath);
+        var isLocalUnchanged = IsUnchangedSinceSync(cwd, path);
+
+        if (existsLocally && syncState.Files.TryGetValue(path, out var synced) && synced.ServerChanged == metadata.Changed)
+        {
+            if (!isLocalUnchanged)
+                await UploadLocalFileAsync(client, serverUrl, cwd, path);
+            return;
+        }
+
+        var content = await client.GetByteArrayAsync($"{serverUrl}/api/items/{EncodePathForApi(path)}");
+
+        var localContent = existsLocally ? await File.ReadAllBytesAsync(localPath) : null;
+
+        if (localContent is null || !content.SequenceEqual(localContent))
+        {
+            if (existsLocally && !isLocalUnchanged)
+            {
+                var conflictPath = GetConflictPath(localPath);
+                File.Move(localPath, conflictPath);
+                MessageColor($"Both copies of {path} have changed. Your copy was saved as {Path.GetFileName(conflictPath)}", ConsoleColor.Yellow);
+            }
+
+            EnsureDirectoryExists(localPath, cwd);
+            await File.WriteAllBytesAsync(localPath, content);
+            MessageColor($"Downloaded: {path}", ConsoleColor.Green);
+        }
+
+        var file = new FileInfo(localPath);
+        syncState.Files[path] = new SyncedFile(file.Length, file.LastWriteTimeUtc, metadata.Changed);
+    }
+
+    private static async Task SyncChangesSinceLastRunAsync(HttpClient client, string serverUrl, string cwd)
+    {
+        async Task TryAsync(string path, Func<Task> action)
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception ex)
+            {
+                MessageColor($"Failed to sync {path}: {ex.Message}", ConsoleColor.Red);
+            }
+        }
+
+        var serverItems = ToFlatList(await GetServerTreeAsync(client, serverUrl)).ToDictionary(x => x.Path, x => x.Metadata);
+        var serverPaths = serverItems.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        DeleteItemsRemovedOnServer(serverItems, cwd);
+
+        foreach (var (path, metadata) in serverItems.OrderBy(entry => entry.Value.IsFile))
+        {
+            await TryAsync(path, () =>
+            {
+                if (metadata.IsFile)
+                    return SyncServerFileAsync(client, serverUrl, cwd, path, metadata);
+
+                Directory.CreateDirectory(GetLocalPath(cwd, path));
+                return Task.CompletedTask;
+            });
+        }
+
+        var localFolders = Directory.GetDirectories(cwd, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(cwd, path).Replace("\\", "/"))
+            .Where(path => !serverPaths.Contains(path))
+            .OrderBy(path => path.Length);
+
+        foreach (var path in localFolders)
+            await TryAsync(path, () => PutItemAsync(client, serverUrl, path, new ByteArrayContent([]), "folder"));
+
+        var localFiles = Directory.GetFiles(cwd, "*", SearchOption.AllDirectories)
+            .Where(path => !ignoredFiles.Contains(Path.GetFileName(path)))
+            .Select(path => Path.GetRelativePath(cwd, path).Replace("\\", "/"))
+            .Where(path => !serverPaths.Contains(path) && !IsUnchangedSinceSync(cwd, path));
+
+        foreach (var path in localFiles)
+            await TryAsync(path, () => UploadLocalFileAsync(client, serverUrl, cwd, path));
+
+        syncState.Save();
+    }
+
     private static async Task ReconcileServerWithLocalAsync(HttpClient client, string serverUrl, string cwd, CancellationToken token)
     {
         var serverTree = await GetServerTreeAsync(client, serverUrl, token);
@@ -1421,8 +1539,10 @@ class Program
 
         DeleteItemsRemovedOnServer(serverItems, cwd);
         RememberSyncedItems(serverItems, cwd);
+        syncState.Save();
 
         var localFiles = Directory.GetFiles(cwd, "*", SearchOption.AllDirectories)
+            .Where(p => !ignoredFiles.Contains(Path.GetFileName(p)))
             .Select(p => Path.GetRelativePath(cwd, p).Replace("\\", "/"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 

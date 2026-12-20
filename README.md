@@ -246,11 +246,13 @@ DocVersion.Client är ett verktyg du kör från kommandoraden (terminal) för at
 
 ### Kommandon
 
-| Kommando | Beskrivning                                                  |
-| -------- | ------------------------------------------------------------ |
-| `pull`   | Laddar ner serverns filer/mappar lokalt                      |
-| `push`   | Laddar upp lokala filer/mappar till servern                  |
-| `sync`   | Kombinerar pull + push med event-baserad synklogik (SignalR) |
+| Kommando | Beskrivning                                                                                  |
+| -------- | -------------------------------------------------------------------------------------------- |
+| `pull`   | Gör mappen till en kopia av servern. Lokala filer som inte finns på servern raderas          |
+| `push`   | Gör servern till en kopia av mappen. Filer som inte finns lokalt flyttas till papperskorgen |
+| `sync`   | Synkar ändringar åt båda håll och fortsätter i realtid (SignalR)                             |
+
+När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen.
 
 ### Användning
 
