@@ -110,6 +110,7 @@ Systemet använder följande Azure-tjänster:
 - Logga in med e-post och lösenord
 - Registrera konto med validering
 - Refresh token-flöde (automatisk tokenuppdatering)
+- Byta lösenord, vilket loggar ut andra enheter
 - Logout och token-invalidation (RefreshTokenVersion)
 - Användar-avatar med initialer i topbaren
 
@@ -132,6 +133,7 @@ Systemet använder följande Azure-tjänster:
 - Ladda ner mapp som ZIP
 - Byta namn på fil eller mapp
 - Ta bort fil eller mapp (flyttas till papperskorgen)
+- Namn som inte fungerar i Windows nekas, till exempel med `:` eller `?`, så att alla filer går att synka
 
 ### Papperskorg (Recycle Bin)
 
@@ -204,6 +206,7 @@ Systemet använder följande Azure-tjänster:
 - `POST /api/login/register`
 - `POST /api/login/refresh`
 - `POST /api/login/logout`
+- `POST /api/login/password`
 
 ### Filer: api/files och api/items
 
@@ -255,6 +258,8 @@ DocVersion.Client är ett verktyg du kör från kommandoraden (terminal) för at
 | `sync`   | Synkar ändringar åt båda håll och fortsätter i realtid (SignalR)                             |
 
 När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen. Medan `sync` körs görs samma jämförelse var femte sekund, men då raderas filer som du tar bort lokalt även på servern. Mappar som heter `.history` eller `.bin` direkt i den synkade mappen hoppas över, eftersom servern använder de namnen själv.
+
+Flyttar du en fil eller mapp medan `sync` körs följer versionshistoriken med. Filer på servern med namn som inte fungerar i Windows hoppas över med en varning tills du byter namn på dem på webben.
 
 ### Användning
 
@@ -322,7 +327,8 @@ DocVersion/
    ├─ Security/
    │  ├─ JwtOptions.cs
    │  ├─ JwtService.cs
-   │  └─ NameUserIdProvider.cs
+   │  ├─ NameUserIdProvider.cs
+   │  └─ SecurityHeaders.cs
    ├─ Services/
    │  ├─ FileService.cs
    │  ├─ BlobStorageService.cs
@@ -337,6 +343,7 @@ DocVersion/
    │  ├─ history.ts
    │  ├─ index.ts
    │  ├─ messages.ts
+   │  ├─ password.ts
    │  ├─ preview.ts
    │  ├─ signalr.ts
    │  ├─ state.ts
@@ -417,8 +424,9 @@ Varje användare får lagra 1024 MB. Alla versioner räknas, även för filer i 
 - PasswordHasher för hash och verify
 - JWT med validering av issuer, audience, lifetime och signing key
 - Refresh token i HttpOnly-cookie med SameSite=Strict
-- RefreshTokenVersion för revocation vid logout
-- Rate limiter för inloggning och registrering (10 requests/minut per IP-adress)
+- RefreshTokenVersion för revocation vid logout och lösenordsbyte
+- Content-Security-Policy och andra säkerhetsheaders (`Security/SecurityHeaders.cs`)
+- Rate limiter för inloggning, registrering och lösenordsbyte (10 requests/minut per IP-adress)
 - Eventflöde scoped per användare i SignalR
 - Entity Framework migrationer körs automatiskt vid startup
 
