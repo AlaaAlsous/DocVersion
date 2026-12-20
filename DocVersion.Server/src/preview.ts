@@ -93,6 +93,8 @@ function initMonaco(
           language,
           theme: "vs-dark",
           automaticLayout: true,
+          minimap: { enabled: window.innerWidth > 640 },
+          fontSize: window.innerWidth > 640 ? 14 : 16,
         });
 
         resolve();
