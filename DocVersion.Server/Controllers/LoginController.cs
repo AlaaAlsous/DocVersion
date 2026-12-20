@@ -71,7 +71,19 @@ public class LoginController : ControllerBase
         user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
 
         _db.UserAccounts.Add(user);
-        await _db.SaveChangesAsync();
+
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Another request may have registered the same email after the check above.
+            if (!await _db.UserAccounts.AnyAsync(x => x.Email == email))
+                throw;
+
+            return Conflict(new { message = "User already exists." });
+        }
 
         return Ok(CreateAuthResponse(user));
     }
