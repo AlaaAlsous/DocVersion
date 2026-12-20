@@ -21,6 +21,9 @@ public class FileService
 
     private const int ShareLinkDays = 30;
 
+    // FileHistories.FilePath holds 450 characters, and deleting a folder adds ".bin/<32 characters>/" to the path.
+    private const int MaxPathLength = 450 - 38;
+
     public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, BlobStorageService blob, ILogger<FileService> logger, IConfiguration config)
     {
         _dbContext = dbContext;
@@ -62,6 +65,12 @@ public class FileService
     private static string NormalizePath(string path)
     {
         return path.Replace("\\", "/").TrimStart('/');
+    }
+
+    private static void EnsurePathLength(string path)
+    {
+        if (path.Length > MaxPathLength)
+            throw FilePathException.TooLong();
     }
 
     private async Task<bool> IsNameTakenAsync(string username, string path, bool isFile, CancellationToken cts = default)
@@ -347,6 +356,8 @@ public class FileService
         if (ShouldIgnoreFile(filename))
             return false;
 
+        EnsurePathLength(filename);
+
         if (await _blob.ExistsAsync(username, filename, cts) ||
             await IsNameTakenAsync(username, filename, isFile: true, cts))
             return false;
@@ -365,6 +376,8 @@ public class FileService
 
         if (ShouldIgnoreFolder(foldername))
             return Task.FromResult(false);
+
+        EnsurePathLength(foldername);
 
         var placeholder = foldername.TrimEnd('/') + "/__folder_placeholder";
 
@@ -397,9 +410,12 @@ public class FileService
             await using (oldStream)
                 oldHash = Convert.ToHexString(await SHA256.HashDataAsync(oldStream, cts));
         }
-        else if (await IsNameTakenAsync(username, filename, isFile: true, cts))
+        else
         {
-            throw FilePathException.NameTaken();
+            EnsurePathLength(filename);
+
+            if (await IsNameTakenAsync(username, filename, isFile: true, cts))
+                throw FilePathException.NameTaken();
         }
 
         await SaveVersionAsync(username, filename, async historyPath =>
@@ -555,6 +571,7 @@ public class FileService
     {
         oldFilename = NormalizePath(oldFilename);
         newFilename = NormalizePath(newFilename);
+        EnsurePathLength(newFilename);
 
         if (!await _blob.ExistsAsync(username, oldFilename))
             return false;
@@ -585,6 +602,8 @@ public class FileService
         if (oldFoldername.Length == 0 || newFoldername.Length == 0)
             return false;
 
+        EnsurePathLength(newFoldername);
+
         var allBlobs = await _blob.ListAllFilesRecursiveAsync(username, oldFoldername);
         if (allBlobs.Count == 0)
             return false;
@@ -597,6 +616,9 @@ public class FileService
             .Select(fullName => fullName.Substring($"{username}/".Length))
             .Select(relative => (relative, newFoldername + relative.Substring(oldFoldername.Length)))
             .ToList();
+
+        foreach (var (_, newPath) in moves.Where(move => !ShouldIgnoreFile(move.relative)))
+            EnsurePathLength(newPath);
 
         var histories = await GetFolderHistoryAsync(username, oldFoldername, moves.Select(move => move.relative));
 

@@ -8,6 +8,8 @@ namespace DocVersion.Server.Services
 {
     public class BlobStorageService
     {
+        private const int MaxBlobNameLength = 1024;
+
         private static readonly BlobUploadOptions UploadOptions = new()
         {
             TransferOptions = new StorageTransferOptions
@@ -75,6 +77,9 @@ namespace DocVersion.Server.Services
             // Uri resolves dot segments, which would reach another user's files.
             if (blobName.Split('/').Any(segment => segment is "." or ".."))
                 throw FilePathException.Invalid();
+
+            if (blobName.Length > MaxBlobNameLength)
+                throw FilePathException.TooLong();
 
             return blobName;
         }

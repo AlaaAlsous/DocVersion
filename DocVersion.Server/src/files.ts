@@ -1,5 +1,5 @@
 import { dom, state } from "./state";
-import { toApiPath, formatBytes, getStorageFullMessage } from "./utils";
+import { toApiPath, formatBytes, getServerMessage } from "./utils";
 import {
   clearErrorMessage,
   showErrorMessage,
@@ -158,7 +158,7 @@ export async function saveFile() {
     if (!response.ok) {
       hideSpinner();
       showErrorMessage(
-        (await getStorageFullMessage(response)) || "Failed to save file",
+        (await getServerMessage(response)) || "Failed to save file",
       );
       return;
     }
@@ -220,7 +220,7 @@ export async function uploadFile() {
         showErrorMessage("A file or folder with that name already exists");
       } else {
         showErrorMessage(
-          (await getStorageFullMessage(response)) || "Failed to upload file",
+          (await getServerMessage(response)) || "Failed to upload file",
         );
       }
       return;
@@ -306,7 +306,9 @@ export async function createFolder() {
       if (response.status === 409) {
         showErrorMessage("A folder or file with that name already exists");
       } else {
-        showErrorMessage("Failed to create folder");
+        showErrorMessage(
+          (await getServerMessage(response)) || "Failed to create folder",
+        );
       }
       return;
     }
@@ -498,7 +500,7 @@ export async function createFile() {
         showErrorMessage("A file or folder with that name already exists");
       } else {
         showErrorMessage(
-          (await getStorageFullMessage(response)) || "Failed to create file",
+          (await getServerMessage(response)) || "Failed to create file",
         );
       }
       return;
@@ -711,16 +713,12 @@ export async function renameItem(
     }
     if (!response.ok) {
       hideSpinner();
-      const data = await response.json().catch(() => ({}));
-      if (data?.Message && prevName && nextName) {
-        showErrorMessage(`${data.Message} (${prevName} → ${nextName})`);
-      } else {
-        await getFiles(state.currentPath);
-        showErrorMessage(
-          data?.Message ||
-            "Rename failed: A file or folder with this name already exists locally or in the database.",
-        );
-      }
+      const message = await getServerMessage(response);
+      await getFiles(state.currentPath);
+      showErrorMessage(
+        message ||
+          "Rename failed: A file or folder with this name already exists locally or in the database.",
+      );
       return;
     }
     if (

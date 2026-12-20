@@ -18,6 +18,9 @@ public class FilePathException : Exception
     public static FilePathException NameTaken() =>
         new("A file or folder with that name already exists.", StatusCodes.Status409Conflict);
 
+    public static FilePathException TooLong() =>
+        new("The name or path is too long.", StatusCodes.Status414UriTooLong);
+
     public static FilePathException StorageFull(long maxMegabytes) =>
         new($"Your storage is full ({maxMegabytes} MB). Delete files and empty the recycle bin to free space.",
             StatusCodes.Status507InsufficientStorage);
