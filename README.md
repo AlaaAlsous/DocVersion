@@ -266,6 +266,12 @@ När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har
 
 2. Gå till `Release` mappen i projektet och kopiera den skapade filen till en valfri mapp.
 
+   På Windows gör skriptet steg 1–3 åt dig. Standardmappen är `C:\MyProgram`, byt med `-Destination`:
+
+   ```powershell
+   .\DocVersion.Client\Publish.ps1
+   ```
+
 3. Lägg till den mappen i din miljövariabel (PATH) så att du kan köra kommandot från var som helst.
 4. Öppna terminalen i mappen du vill synkronisera
 5. Kör:
