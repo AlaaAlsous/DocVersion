@@ -148,7 +148,7 @@ export async function editFile() {
     monacoDiv.style.display = "block";
 
     const language = getLanguage(state.currentFileName);
-    const content = dom.fileContentTextarea.value ?? "";
+    const content = state.currentFileText;
 
     try {
       await initMonaco(monacoDiv, content, language);
@@ -168,6 +168,7 @@ export async function editFile() {
 
       window.monaco.editor.setModelLanguage(model, language);
     }
+    state.editorStartText = editor.getValue();
 
     window.monaco.editor.setTheme("vs-dark");
 
@@ -179,6 +180,14 @@ export async function editFile() {
   } finally {
     hideSpinner();
   }
+}
+
+export function hasUnsavedText(): boolean {
+  return (
+    state.isEditMode &&
+    !!window.monacoEditorInstance &&
+    window.monacoEditorInstance.getValue() !== state.editorStartText
+  );
 }
 
 export function cancelEdit() {
@@ -266,6 +275,7 @@ export function showTextPreview(
 
   dom.fileContentBody.textContent = text || "This file is empty.";
   dom.fileContentTextarea.value = text || "";
+  state.currentFileText = text;
   state.currentFileIsEditable = editable;
   state.isEditMode = false;
 

@@ -15,6 +15,12 @@ export function toApiPath(path = "") {
     .join("/");
 }
 
+export async function getStorageFullMessage(response: Response) {
+  if (response.status !== 507) return "";
+  const data = await response.json().catch(() => ({}));
+  return data.message ?? "Your storage is full";
+}
+
 export function getResponseContentType(response: Response): string {
   const contentType: string | null = response.headers.get("Content-Type");
 

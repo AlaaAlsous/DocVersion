@@ -21,6 +21,7 @@ import {
   showWordPreview,
   showPdfPreview,
   renderFilePreview,
+  hasUnsavedText,
 } from "./preview";
 import {
   fetchWithAuth,
@@ -160,6 +161,10 @@ dom.modalUserName.addEventListener("keydown", (event: KeyboardEvent) => {
 
 dom.modalPassword.addEventListener("keydown", (event: KeyboardEvent) => {
   if (event.key === "Enter") submitAuthForm();
+});
+
+window.addEventListener("beforeunload", (event) => {
+  if (hasUnsavedText()) event.preventDefault();
 });
 
 window.addEventListener("storage", (event) => {

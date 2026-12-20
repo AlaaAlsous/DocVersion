@@ -17,15 +17,17 @@ public class FileService
     private readonly IHubContext<EventsHub> _hub;
     private readonly BlobStorageService _blob;
     private readonly ILogger<FileService> _logger;
+    private readonly long _maxMegabytesPerUser;
 
     private const int ShareLinkDays = 30;
 
-    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, BlobStorageService blob, ILogger<FileService> logger)
+    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, BlobStorageService blob, ILogger<FileService> logger, IConfiguration config)
     {
         _dbContext = dbContext;
         _hub = hub;
         _blob = blob;
         _logger = logger;
+        _maxMegabytesPerUser = config.GetValue("Storage:MaxMegabytesPerUser", 1024L);
     }
 
     private static readonly HashSet<string> IgnoredFiles = new(StringComparer.OrdinalIgnoreCase)
@@ -65,6 +67,9 @@ public class FileService
     private async Task<bool> IsNameTakenAsync(string username, string path, bool isFile, CancellationToken cts = default)
     {
         path = path.TrimEnd('/');
+
+        if (path.Split('/')[0] is ".history" or ".bin")
+            return true;
 
         if (isFile
             ? await _blob.FolderExistsAsync(username, path, cts)
@@ -435,6 +440,12 @@ public class FileService
     {
         const int maxAttempts = 5;
         var props = await _blob.GetPropertiesAsync(username, historyPath, cts);
+
+        var usedBytes = await _dbContext.FileHistories
+            .Where(f => f.Username == username)
+            .SumAsync(f => f.SizeBytes, cts);
+        if (usedBytes + (props?.ContentLength ?? 0) > _maxMegabytesPerUser * 1024 * 1024)
+            throw FilePathException.StorageFull(_maxMegabytesPerUser);
 
         var newVersion = new FileHistory
         {

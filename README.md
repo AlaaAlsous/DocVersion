@@ -407,6 +407,8 @@ Servern läser hemligheter från Azure Key Vault (`KeyVaultUrl` i `appsettings.j
 
 Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället.
 
+Varje användare får lagra 1024 MB. Alla versioner räknas, även för filer i papperskorgen. Gränsen ändras med `Storage:MaxMegabytesPerUser` i `appsettings.json`, eller med `Storage__MaxMegabytesPerUser` i App Service.
+
 ---
 
 ## Säkerhet

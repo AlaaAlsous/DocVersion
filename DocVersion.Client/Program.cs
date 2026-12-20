@@ -1,4 +1,5 @@
-﻿using System.Net.Http.Json;
+﻿using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using DocVersion.Client;
 using DocVersion.Core.Helpers;
@@ -414,6 +415,9 @@ class Program
         request.Headers.Add("X-Type", type);
 
         using var response = await client.SendAsync(request, token);
+        if (response.StatusCode == HttpStatusCode.InsufficientStorage)
+            throw new HttpRequestException("Your storage on the server is full. Delete files and empty the recycle bin.", null, response.StatusCode);
+
         response.EnsureSuccessStatusCode();
     }
 }

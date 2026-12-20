@@ -61,6 +61,8 @@ export const state = {
   isSaving: false,
   currentFileIsEditable: false,
   currentFileIsShared: false,
+  currentFileText: "",
+  editorStartText: "",
   currentFileEncoding: "utf-8" as TextEncoding,
   changedWhileEditing: false,
   errorMessageTimeoutId: null as any,

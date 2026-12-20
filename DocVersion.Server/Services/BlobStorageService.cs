@@ -148,10 +148,7 @@ namespace DocVersion.Server.Services
                 if (string.IsNullOrWhiteSpace(relative))
                     continue;
 
-                if (relative.StartsWith(".history", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                if (relative.StartsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                if (string.IsNullOrWhiteSpace(folder) && (relative.StartsWith(".history/") || relative.StartsWith(".bin/")))
                     continue;
 
                 var slashIndex = relative.IndexOf('/');
@@ -167,12 +164,6 @@ namespace DocVersion.Server.Services
                 else
                 {
                     var folderName = relative[..slashIndex];
-
-                    if (folderName.Equals(".history", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (folderName.Equals(".bin", StringComparison.OrdinalIgnoreCase))
-                        continue;
 
                     if (string.IsNullOrWhiteSpace(folderName))
                         continue;

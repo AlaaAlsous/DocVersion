@@ -1,5 +1,5 @@
 import { dom, state } from "./state";
-import { toApiPath } from "./utils";
+import { toApiPath, getStorageFullMessage } from "./utils";
 import {
   clearErrorMessage,
   showErrorMessage,
@@ -153,7 +153,10 @@ export async function restoreFileVersion(filename: string, version: number) {
     }
 
     if (!response.ok) {
-      showErrorMessage("Failed to restore file version");
+      showErrorMessage(
+        (await getStorageFullMessage(response)) ||
+          "Failed to restore file version",
+      );
       return;
     }
 

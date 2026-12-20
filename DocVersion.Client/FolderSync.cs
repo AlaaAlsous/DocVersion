@@ -18,6 +18,7 @@ internal class FolderSync
     private static readonly TimeSpan compareInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan quietTime = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan maxWait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan storageFullPause = TimeSpan.FromMinutes(5);
 
     private static readonly HashSet<string> ignoredFiles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -44,6 +45,7 @@ internal class FolderSync
     private readonly HashSet<string> _notYetListed = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _failures = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _compareNow;
+    private DateTime _uploadsPausedUntil;
 
     public FolderSync(HttpClient client, string serverUrl, string cwd, LoginHandler? login, SyncState state)
     {
@@ -341,17 +343,28 @@ internal class FolderSync
 
     private async Task SyncLocalFileAsync(string path, CancellationToken token)
     {
-        if (IsUnchangedSinceSync(path))
+        if (IsUnchangedSinceSync(path) || DateTime.UtcNow < _uploadsPausedUntil)
             return;
 
         var metadata = await GetServerMetadataAsync(path, token);
         if (metadata is { IsFile: false })
             throw new InvalidOperationException("The server has a folder with the same name.");
 
-        if (metadata is null || IsSameServerVersion(path, metadata))
-            await UploadAsync(path, token);
-        else
+        if (metadata is not null && !IsSameServerVersion(path, metadata))
+        {
             await DownloadAsync(path, metadata, token);
+            return;
+        }
+
+        try
+        {
+            await UploadAsync(path, token);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.InsufficientStorage)
+        {
+            _uploadsPausedUntil = DateTime.UtcNow + storageFullPause;
+            throw;
+        }
     }
 
     private async Task UploadAsync(string path, CancellationToken token)

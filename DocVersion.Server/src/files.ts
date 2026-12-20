@@ -1,5 +1,5 @@
 import { dom, state } from "./state";
-import { toApiPath, formatBytes } from "./utils";
+import { toApiPath, formatBytes, getStorageFullMessage } from "./utils";
 import {
   clearErrorMessage,
   showErrorMessage,
@@ -157,7 +157,9 @@ export async function saveFile() {
 
     if (!response.ok) {
       hideSpinner();
-      showErrorMessage("Failed to save file");
+      showErrorMessage(
+        (await getStorageFullMessage(response)) || "Failed to save file",
+      );
       return;
     }
 
@@ -217,7 +219,9 @@ export async function uploadFile() {
       if (response.status === 409) {
         showErrorMessage("A file or folder with that name already exists");
       } else {
-        showErrorMessage("Failed to upload file");
+        showErrorMessage(
+          (await getStorageFullMessage(response)) || "Failed to upload file",
+        );
       }
       return;
     }
@@ -369,7 +373,7 @@ export async function uploadFolder() {
       return;
     }
     const { results } = (await response.json()) as {
-      results: { file: string; success: boolean }[];
+      results: { file: string; success: boolean; error: string | null }[];
     };
     const failed = results.filter((result) => !result.success);
 
@@ -381,7 +385,7 @@ export async function uploadFolder() {
       const names = failed.slice(0, 3).map((result) => result.file);
       const more = failed.length > 3 ? ", …" : "";
       showErrorMessage(
-        `${failed.length} of ${results.length} files were not uploaded: ${names.join(", ")}${more}`,
+        `${failed.length} of ${results.length} files were not uploaded: ${names.join(", ")}${more}. ${failed[0]?.error ?? ""}`,
       );
     } else {
       showSuccessMessage("Folder uploaded!");
@@ -493,7 +497,9 @@ export async function createFile() {
       if (response.status === 409) {
         showErrorMessage("A file or folder with that name already exists");
       } else {
-        showErrorMessage("Failed to create file");
+        showErrorMessage(
+          (await getStorageFullMessage(response)) || "Failed to create file",
+        );
       }
       return;
     }
