@@ -14,6 +14,7 @@ import { editFile, cancelEdit } from "./preview";
 export { editFile, cancelEdit };
 import {
   fetchWithAuth,
+  uploadWithAuth,
   handleUnauthorizedResponse,
   setExplorerPath,
   resetDetailsPanels,
@@ -21,7 +22,7 @@ import {
 import { closeFileHistory, getFilesHistory } from "./history";
 import { displayFiles } from "./display";
 import { encodeText } from "./encoding";
-import { showSpinner, hideSpinner } from "./index";
+import { showSpinner, hideSpinner, setSpinnerProgress } from "./index";
 import { confirmAction } from "./confirm";
 
 export function warnAboutUnsavedEdit(): boolean {
@@ -202,13 +203,14 @@ export async function uploadFile() {
 
   showSpinner();
   try {
-    const response = await fetchWithAuth(`/api/items/${encodedPath}`, {
-      method: "PUT",
-      headers: {
-        "X-Type": "file",
-      },
-      body: file,
-    });
+    setSpinnerProgress(0);
+    const response = await uploadWithAuth(
+      `/api/items/${encodedPath}`,
+      "PUT",
+      { "X-Type": "file" },
+      file,
+      setSpinnerProgress,
+    );
 
     if (handleUnauthorizedResponse(response)) {
       hideSpinner();
@@ -361,10 +363,14 @@ export async function uploadFolder() {
   }
   showSpinner();
   try {
-    const response = await fetchWithAuth("/api/files/upload-folder", {
-      method: "POST",
-      body: formData,
-    });
+    setSpinnerProgress(0);
+    const response = await uploadWithAuth(
+      "/api/files/upload-folder",
+      "POST",
+      {},
+      formData,
+      setSpinnerProgress,
+    );
     if (handleUnauthorizedResponse(response)) {
       hideSpinner();
       return;

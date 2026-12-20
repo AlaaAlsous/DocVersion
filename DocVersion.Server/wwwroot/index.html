@@ -314,7 +314,7 @@ Select a file to preview its content.</pre
 
           <h3>Version history</h3>
           <ul>
-            <li>Click the history button on a file to see all versions. Click a version to look at it.</li>
+            <li>Click the history button on a file to see all versions. Use <strong>Older</strong> and <strong>Newer</strong> to look at them.</li>
             <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> shows an older version and <kbd>Ctrl</kbd>+<kbd>Y</kbd> a newer one.</li>
             <li><strong>Restore</strong> makes an old version the current one. Nothing is lost, it becomes a new version.</li>
           </ul>
@@ -375,6 +375,10 @@ Select a file to preview its content.</pre
         <div class="loading-bar"></div>
         <div class="loading-bar"></div>
         <div class="loading-bar"></div>
+      </div>
+      <div id="spinnerProgress" role="status" hidden>
+        <div class="spinner-progress-track"><span></span></div>
+        <p></p>
       </div>
     </div>
   </body>

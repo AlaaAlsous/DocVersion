@@ -290,6 +290,20 @@ export function showSpinner() {
 export function hideSpinner() {
   const spinner = document.getElementById("spinner-overlay");
   if (spinner) spinner.style.display = "none";
+  setSpinnerProgress(null);
+}
+
+export function setSpinnerProgress(fraction: number | null) {
+  const progress = document.getElementById("spinnerProgress");
+  if (!progress) return;
+
+  progress.hidden = fraction === null;
+  if (fraction === null) return;
+
+  const percent = Math.round(Math.min(fraction, 1) * 100);
+  progress.querySelector("span")!.style.width = `${percent}%`;
+  progress.querySelector("p")!.textContent =
+    percent >= 100 ? "Saving..." : `Uploading ${percent}%`;
 }
 
 setCurrentUser(localStorage.getItem("username") ?? "");

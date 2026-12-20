@@ -236,6 +236,66 @@ export async function fetchWithAuth(
   return fetch(input, withBearerHeader(init, refresh.token));
 }
 
+function sendWithProgress(
+  url: string,
+  method: string,
+  headers: Record<string, string>,
+  body: XMLHttpRequestBodyInit,
+  token: string,
+  onProgress: (fraction: number) => void,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(method, url);
+    request.setRequestHeader("Authorization", `Bearer ${token}`);
+    for (const [name, value] of Object.entries(headers)) {
+      request.setRequestHeader(name, value);
+    }
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total);
+    };
+    request.onload = () => {
+      const hasBody = ![204, 205, 304].includes(request.status);
+      resolve(
+        new Response(hasBody ? request.responseText : null, {
+          status: request.status,
+          headers: { "Content-Type": request.getResponseHeader("Content-Type") ?? "" },
+        }),
+      );
+    };
+    request.onerror = () => reject(new TypeError("Upload failed"));
+    request.send(body);
+  });
+}
+
+export async function uploadWithAuth(
+  url: string,
+  method: string,
+  headers: Record<string, string>,
+  body: XMLHttpRequestBodyInit,
+  onProgress: (fraction: number) => void,
+): Promise<Response> {
+  const token = await getFreshToken();
+  if (!token) {
+    logout();
+    return new Response(null, { status: 401 });
+  }
+
+  const firstResponse = await sendWithProgress(url, method, headers, body, token, onProgress);
+  if (firstResponse.status !== 401) return firstResponse;
+
+  const refresh = await refreshAccessToken();
+  if (refresh.status === "expired") {
+    logout();
+    return firstResponse;
+  }
+  if (refresh.status === "unavailable") {
+    return new Response(null, { status: 503 });
+  }
+
+  return sendWithProgress(url, method, headers, body, refresh.token, onProgress);
+}
+
 function expiresSoon(token: string): boolean {
   try {
     const payload = (token.split(".")[1] ?? "")

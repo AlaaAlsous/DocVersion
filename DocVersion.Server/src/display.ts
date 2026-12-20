@@ -16,6 +16,34 @@ import {
 import { getFilesHistory } from "./history";
 import { showSpinner, hideSpinner } from "./index";
 
+let openedWithKeyboard = false;
+
+function makeRowKeyboardFriendly(row: HTMLElement) {
+  row.tabIndex = 0;
+  row.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.target !== row) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const rows = [...dom.fileList.querySelectorAll("li[tabindex]")] as HTMLElement[];
+      const index = rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1);
+      rows[Math.max(0, Math.min(rows.length - 1, index))]?.focus();
+      return;
+    }
+
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    openedWithKeyboard = true;
+    row.click();
+  });
+}
+
+function focusFirstRowAfterKeyboardOpen() {
+  if (!openedWithKeyboard) return;
+  openedWithKeyboard = false;
+  (dom.fileList.querySelector("li[tabindex]") as HTMLElement | null)?.focus();
+}
+
 export function displayFiles(files: Record<string, { file: boolean }>) {
   state.allFiles = files;
   renderFileList();
@@ -91,7 +119,9 @@ export function renderFileList() {
       showSpinner();
       await getFiles(state.currentPath.split("/").slice(0, -1).join("/"));
       hideSpinner();
+      focusFirstRowAfterKeyboardOpen();
     });
+    makeRowKeyboardFriendly(backItem);
 
     dom.fileList.appendChild(backItem);
   }
@@ -248,6 +278,7 @@ export function renderFileList() {
       labelText.textContent = name;
       listItem.style.cursor = "pointer";
       listItem.addEventListener("click", async () => {
+        openedWithKeyboard = false;
         if (warnAboutUnsavedEdit()) return;
         showSpinner();
         setActiveItem(listItem);
@@ -270,11 +301,13 @@ export function renderFileList() {
         await showItemMetadata(name);
         await getFiles(itemPath);
         hideSpinner();
+        focusFirstRowAfterKeyboardOpen();
       });
       buttonGroup.append(downloadBtn, metaBtn, renameBtn, delBtn);
     }
 
     listItem.append(itemLabel, buttonGroup);
+    makeRowKeyboardFriendly(listItem);
     dom.fileList.appendChild(listItem);
   });
 }
