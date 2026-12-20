@@ -110,6 +110,7 @@ Systemet använder följande Azure-tjänster:
 - Logga in med e-post och lösenord
 - Registrera konto med validering
 - Refresh token-flöde (automatisk tokenuppdatering)
+- Meny under användarens e-post med lösenordsbyte och en hjälpsida om hur appen används
 - Byta lösenord, vilket loggar ut andra enheter
 - Återställa glömt lösenord med en länk via e-post
 - Logout och token-invalidation (RefreshTokenVersion)
@@ -347,6 +348,7 @@ DocVersion/
    │  ├─ history.ts
    │  ├─ index.ts
    │  ├─ messages.ts
+   │  ├─ menu.ts
    │  ├─ password.ts
    │  ├─ preview.ts
    │  ├─ signalr.ts
