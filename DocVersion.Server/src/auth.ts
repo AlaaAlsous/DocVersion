@@ -184,6 +184,26 @@ export async function fetchWithAuth(
   return fetch(input, withBearerHeader(init, refresh.token));
 }
 
+function expiresSoon(token: string): boolean {
+  try {
+    const payload = (token.split(".")[1] ?? "")
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+    return JSON.parse(atob(payload)).exp * 1000 < Date.now() + 30000;
+  } catch {
+    return true;
+  }
+}
+
+export async function getFreshToken(): Promise<string> {
+  const token = localStorage.getItem("jwt");
+  if (!token) return "";
+  if (!expiresSoon(token)) return token;
+
+  const refresh = await refreshAccessToken();
+  return refresh.status === "ok" ? refresh.token : token;
+}
+
 export function handleUnauthorizedResponse(response: Response): boolean {
   if (response.status !== 401) return false;
   logout();
@@ -226,9 +246,9 @@ export function resetDetailsPanels() {
   dom.shareBtn.style.display = "none";
 
   state.currentFileIsEditable = false;
+  state.currentFilePath = "";
   updateEditorActions();
 
-  state.currentFilePath = "";
   state.activeHistoryFileName = "";
   state.activeHistoryEntries = [];
   state.historyCursor = -1;

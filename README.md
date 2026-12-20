@@ -172,6 +172,7 @@ Systemet använder följande Azure-tjänster:
 - Skapa delningslänk för en fil
 - Kopiera till urklipp eller dela via Web Share API
 - Publik åtkomst via `/api/shared/{token}` utan inloggning
+- Länkar gäller i 30 dagar och slutar fungera direkt med **Stop sharing** eller när filen raderas
 
 ### Realtidsfunktioner (SignalR)
 
@@ -220,6 +221,7 @@ Systemet använder följande Azure-tjänster:
 
 - `POST /api/files/share`
 - `GET /api/shared/{token}`
+- `DELETE /api/shared?filePath={path}`
 
 ### Papperskorg: api/files/bin
 
@@ -252,7 +254,7 @@ DocVersion.Client är ett verktyg du kör från kommandoraden (terminal) för at
 | `push`   | Gör servern till en kopia av mappen. Filer som inte finns lokalt flyttas till papperskorgen |
 | `sync`   | Synkar ändringar åt båda håll och fortsätter i realtid (SignalR)                             |
 
-När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen.
+När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen. Samma jämförelse görs när anslutningen kommer tillbaka efter ett avbrott.
 
 ### Användning
 

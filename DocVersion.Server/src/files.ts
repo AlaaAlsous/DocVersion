@@ -74,12 +74,16 @@ export async function getFiles(path = "") {
 }
 
 export async function showFileContent(fileName: string, contextLabel = "") {
-  if (warnAboutUnsavedEdit()) return;
-
-  const request = ++state.previewRequest;
   const filePath = state.currentPath
     ? `${state.currentPath}/${fileName}`
     : fileName;
+  await loadFile(filePath, contextLabel);
+}
+
+export async function loadFile(filePath: string, contextLabel = "") {
+  if (warnAboutUnsavedEdit()) return;
+
+  const request = ++state.previewRequest;
   const encodedFilePath = toApiPath(filePath);
 
   showSpinner();
@@ -93,6 +97,9 @@ export async function showFileContent(fileName: string, contextLabel = "") {
 
     if (!response.ok) {
       hideSpinner();
+      if (response.status === 404 && filePath === state.currentFilePath) {
+        resetDetailsPanels();
+      }
       showErrorMessage("Failed to load file content");
       return;
     }

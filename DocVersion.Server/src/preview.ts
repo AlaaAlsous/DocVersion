@@ -1,6 +1,7 @@
 import { dom, state } from "./state";
 import { getResponseContentType, isTextContentType } from "./utils";
 import { showSpinner, hideSpinner } from "./index";
+import { loadFile } from "./files";
 import * as XLSX from "xlsx-js-style";
 
 declare global {
@@ -135,6 +136,7 @@ export async function editFile() {
     if (!state.currentFileName || !state.currentFileIsEditable) return;
 
     state.isEditMode = true;
+    state.changedWhileEditing = false;
 
     dom.fileContentBody.style.display = "none";
     dom.fileContentTextarea.style.display = "none";
@@ -169,6 +171,7 @@ export async function editFile() {
     window.monaco.editor.setTheme("vs-dark");
 
     dom.shareBtn.style.display = "none";
+    dom.stopSharingBtn.style.display = "none";
     dom.editBtn.style.display = "none";
     dom.saveBtn.style.display = "inline-block";
     dom.cancelBtn.style.display = "inline-block";
@@ -182,12 +185,6 @@ export function cancelEdit() {
   try {
     state.isEditMode = false;
 
-    const editor = window.monacoEditorInstance;
-
-    if (editor && typeof state.originalContent === "string") {
-      editor.setValue(state.originalContent);
-    }
-
     dom.fileContentBody.style.display = "block";
     dom.fileContentTextarea.style.display = "none";
 
@@ -196,13 +193,12 @@ export function cancelEdit() {
       monacoDiv.style.display = "none";
     }
 
-    dom.editBtn.style.display = "inline-block";
-    dom.shareBtn.style.display = state.currentFileName ? "inline-block" : "none";
-    dom.saveBtn.style.display = "none";
-    dom.cancelBtn.style.display = "none";
+    updateEditorActions();
   } finally {
     hideSpinner();
   }
+
+  if (state.changedWhileEditing) void loadFile(state.currentFilePath);
 }
 
 export function revokePreviewObjectUrl(): void {
@@ -237,7 +233,11 @@ export function updateEditorActions() {
   dom.editBtn.style.visibility = state.currentFileIsEditable
     ? "visible"
     : "hidden";
-  dom.shareBtn.style.display = state.currentFileName ? "inline-block" : "none";
+  dom.shareBtn.style.display = state.currentFilePath ? "inline-block" : "none";
+  dom.stopSharingBtn.style.display =
+    state.currentFilePath && state.currentFileIsShared
+      ? "inline-block"
+      : "none";
   dom.saveBtn.style.display = "none";
   dom.cancelBtn.style.display = "none";
 }
@@ -473,6 +473,9 @@ export async function renderFilePreview(
   if (request !== state.previewRequest || state.isEditMode) return;
 
   state.currentFilePath = filePath;
+  if (response.headers.has("X-Shared")) {
+    state.currentFileIsShared = response.headers.get("X-Shared") === "true";
+  }
   setFileContentHeader(filePath, contextLabel);
 
   if (contentType.startsWith("image/")) {

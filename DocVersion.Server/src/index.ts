@@ -70,6 +70,7 @@ dom.logoutBtn.addEventListener("click", logout);
 
 dom.editBtn.addEventListener("click", editFile);
 dom.shareBtn.addEventListener("click", shareFile);
+dom.stopSharingBtn.addEventListener("click", stopSharing);
 dom.saveBtn.addEventListener("click", saveFile);
 dom.cancelBtn.addEventListener("click", cancelEdit);
 
@@ -195,6 +196,10 @@ export async function shareFile() {
     }
 
     const { url } = await res.json();
+    if (filePath === state.currentFilePath && !state.isEditMode) {
+      state.currentFileIsShared = true;
+      updateEditorActions();
+    }
 
     if (navigator.share) {
       try {
@@ -214,12 +219,40 @@ export async function shareFile() {
     }
 
     await navigator.clipboard.writeText(url);
-    showSuccessMessage("Share link copied to clipboard");
+    showSuccessMessage("Share link copied. It works for 30 days");
     hideSpinner();
 
   } catch (error) {
     hideSpinner();
     showErrorMessage("Error sharing file");
+  }
+}
+
+export async function stopSharing() {
+  const filePath = state.currentFilePath;
+  if (!filePath) return;
+
+  showSpinner();
+  try {
+    const response = await fetchWithAuth(
+      `/api/shared?filePath=${encodeURIComponent(filePath)}`,
+      { method: "DELETE" },
+    );
+    if (handleUnauthorizedResponse(response)) return;
+    if (!response.ok) {
+      showErrorMessage("Could not stop sharing");
+      return;
+    }
+
+    if (filePath === state.currentFilePath && !state.isEditMode) {
+      state.currentFileIsShared = false;
+      updateEditorActions();
+    }
+    showSuccessMessage("Sharing stopped. Old links no longer work");
+  } catch (error) {
+    showErrorMessage("Could not stop sharing");
+  } finally {
+    hideSpinner();
   }
 }
 
