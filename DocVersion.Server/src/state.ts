@@ -1,3 +1,5 @@
+import type { TextEncoding } from "./encoding";
+
 export const dom = {
   loginModal: document.getElementById("loginModal") as any,
   modalTitle: document.getElementById("modalTitle") as any,
@@ -59,6 +61,7 @@ export const state = {
   isSaving: false,
   currentFileIsEditable: false,
   currentFileIsShared: false,
+  currentFileEncoding: "utf-8" as TextEncoding,
   changedWhileEditing: false,
   errorMessageTimeoutId: null as any,
   modalErrorTimeoutId: null as any,

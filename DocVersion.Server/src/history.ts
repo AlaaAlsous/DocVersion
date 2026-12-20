@@ -97,7 +97,7 @@ export async function navigateHistory(direction: number) {
   updateHistoryNavigationUi();
 }
 
-export async function getFilesHistory(filename: string) {
+export async function getFilesHistory(filename: string, isBackground = false) {
   const filePath = state.currentPath
     ? `${state.currentPath}/${filename}`
     : filename;
@@ -115,7 +115,7 @@ export async function getFilesHistory(filename: string) {
     if (!response.ok) {
       if (response.status === 404) {
         displayFileHistory(filename, []);
-        clearErrorMessage();
+        if (!isBackground) clearErrorMessage();
         return;
       }
       showErrorMessage("Failed to fetch file history");
@@ -126,7 +126,7 @@ export async function getFilesHistory(filename: string) {
     state.activeHistoryEntries = history;
     state.historyCursor = -1;
     displayFileHistory(filename, history);
-    clearErrorMessage();
+    if (!isBackground) clearErrorMessage();
   } catch (error) {
     showErrorMessage("Error fetching file history");
   }

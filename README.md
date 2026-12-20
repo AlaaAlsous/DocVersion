@@ -331,6 +331,7 @@ DocVersion/
    │  ├─ auth.ts
    │  ├─ bin.ts
    │  ├─ display.ts
+   │  ├─ encoding.ts
    │  ├─ files.ts
    │  ├─ history.ts
    │  ├─ index.ts
@@ -391,6 +392,8 @@ Skriptet:
 2. Publicerar backend (`dotnet publish -c Release`)
 3. Zippar publish-mappen
 4. Deployar till Azure via `az webapp deployment source config-zip`
+
+Skriptet kan köras från vilken mapp som helst och stannar om något steg misslyckas.
 
 ---
 

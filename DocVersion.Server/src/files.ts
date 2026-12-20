@@ -20,6 +20,7 @@ import {
 } from "./auth";
 import { closeFileHistory, getFilesHistory } from "./history";
 import { displayFiles } from "./display";
+import { encodeText } from "./encoding";
 import { showSpinner, hideSpinner } from "./index";
 
 export function warnAboutUnsavedEdit(): boolean {
@@ -31,7 +32,7 @@ export function warnAboutUnsavedEdit(): boolean {
   return state.isEditMode;
 }
 
-export async function getFiles(path = "") {
+export async function getFiles(path = "", isBackground = false) {
   const request = ++state.filesRequest;
 
   if (path !== state.currentPath) {
@@ -43,7 +44,7 @@ export async function getFiles(path = "") {
   setExplorerPath(state.currentPath);
   dom.logoutBtn.style.display = "inline-flex";
 
-  showSpinner();
+  if (!isBackground) showSpinner();
   try {
     const encodedPath = toApiPath(path);
     const url = encodedPath ? `/api/items/${encodedPath}` : "/api/files";
@@ -63,7 +64,7 @@ export async function getFiles(path = "") {
 
     const files = await response.json();
     if (request !== state.filesRequest) return;
-    clearErrorMessage();
+    if (!isBackground) clearErrorMessage();
     displayFiles(files);
     hideSpinner();
   } catch (error) {
@@ -80,13 +81,17 @@ export async function showFileContent(fileName: string, contextLabel = "") {
   await loadFile(filePath, contextLabel);
 }
 
-export async function loadFile(filePath: string, contextLabel = "") {
+export async function loadFile(
+  filePath: string,
+  contextLabel = "",
+  isBackground = false,
+) {
   if (warnAboutUnsavedEdit()) return;
 
   const request = ++state.previewRequest;
   const encodedFilePath = toApiPath(filePath);
 
-  showSpinner();
+  if (!isBackground) showSpinner();
   try {
     const response = await fetchWithAuth(`/api/items/${encodedFilePath}`);
 
@@ -107,7 +112,7 @@ export async function loadFile(filePath: string, contextLabel = "") {
     await renderFilePreview(response, filePath, contextLabel, request);
 
     hideSpinner();
-    clearErrorMessage();
+    if (!isBackground) clearErrorMessage();
   } catch (error) {
     hideSpinner();
     showErrorMessage("Error loading file content");
@@ -130,6 +135,9 @@ export async function saveFile() {
     content = dom.fileContentTextarea.value;
   }
 
+  const previousEncoding = state.currentFileEncoding;
+  const { bytes, encoding } = encodeText(content, previousEncoding);
+
   showSpinner();
   state.isSaving = true;
   try {
@@ -139,7 +147,7 @@ export async function saveFile() {
         "Content-Type": "text/plain",
         "X-Type": "file",
       },
-      body: content,
+      body: bytes,
     });
 
     if (handleUnauthorizedResponse(response)) {
@@ -153,6 +161,7 @@ export async function saveFile() {
       return;
     }
 
+    state.currentFileEncoding = encoding;
     showTextPreview(content);
 
     if (state.activeHistoryFileName === state.currentFileName) {
@@ -161,7 +170,11 @@ export async function saveFile() {
 
     hideSpinner();
     setTimeout(() => {
-      showSuccessMessage("File saved successfully");
+      showSuccessMessage(
+        encoding === previousEncoding
+          ? "File saved successfully"
+          : "File saved as UTF-8, because its old encoding cannot store all characters",
+      );
     }, 350);
   } catch (error) {
     hideSpinner();

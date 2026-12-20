@@ -133,6 +133,18 @@ public class FileService
             link.FilePath = newPath + link.FilePath.Substring(oldPath.Length);
     }
 
+    private async Task<List<FileHistory>> GetFolderHistoryAsync(string username, string foldername, IEnumerable<string> files)
+    {
+        var prefix = foldername.TrimEnd('/') + "/";
+        var histories = await _dbContext.FileHistories
+            .Where(f => f.Username == username && f.FilePath.StartsWith(prefix))
+            .ToListAsync();
+
+        // A file that is already in the bin keeps its history at the original path, where a restore looks for it.
+        var filesInFolder = files.ToHashSet(StringComparer.Ordinal);
+        return histories.Where(h => filesInFolder.Contains(h.FilePath)).ToList();
+    }
+
     private async Task MoveHistoryAsync(string username, List<FileHistory> histories, Func<string, string> getNewPath)
     {
         var movedIds = histories.Select(h => h.Id).ToHashSet();
@@ -575,9 +587,7 @@ public class FileService
             .Select(relative => (relative, newFoldername + relative.Substring(oldFoldername.Length)))
             .ToList();
 
-        var histories = await _dbContext.FileHistories
-            .Where(f => f.Username == username && f.FilePath.StartsWith(oldFoldername + "/"))
-            .ToListAsync();
+        var histories = await GetFolderHistoryAsync(username, oldFoldername, moves.Select(move => move.relative));
 
         await MoveBlobsAsync(username, moves, async () =>
         {
@@ -690,10 +700,7 @@ public class FileService
             .Select(blob => (blob.Path, $".bin/{binId}/{blob.Path}"))
             .ToList();
 
-        // Restore the history records for files inside the folder
-        var histories = await _dbContext.FileHistories
-            .Where(f => f.Username == username && f.FilePath.StartsWith(foldername + "/"))
-            .ToListAsync();
+        var histories = await GetFolderHistoryAsync(username, foldername, allBlobs.Select(blob => blob.Path));
 
         foreach (var history in histories)
         {

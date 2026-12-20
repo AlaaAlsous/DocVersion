@@ -2,6 +2,7 @@ import { dom, state } from "./state";
 import { getResponseContentType, isTextContentType } from "./utils";
 import { showSpinner, hideSpinner } from "./index";
 import { loadFile } from "./files";
+import { decodeText } from "./encoding";
 import * as XLSX from "xlsx-js-style";
 
 declare global {
@@ -468,7 +469,9 @@ export async function renderFilePreview(
 ) {
   const contentType = getResponseContentType(response);
   const blob = await response.blob();
-  const text = isTextContentType(contentType) ? await blob.text() : "";
+  const decoded = isTextContentType(contentType)
+    ? decodeText(new Uint8Array(await blob.arrayBuffer()))
+    : null;
 
   if (request !== state.previewRequest || state.isEditMode) return;
 
@@ -516,8 +519,9 @@ export async function renderFilePreview(
     return;
   }
 
-  if (isTextContentType(contentType)) {
-    showTextPreview(text);
+  if (decoded) {
+    state.currentFileEncoding = decoded.encoding;
+    showTextPreview(decoded.text);
     return;
   }
 
