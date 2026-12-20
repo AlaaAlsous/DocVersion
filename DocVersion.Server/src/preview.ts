@@ -3,7 +3,9 @@ import { getResponseContentType, isTextContentType } from "./utils";
 import { showSpinner, hideSpinner } from "./index";
 import { loadFile } from "./files";
 import { decodeText } from "./encoding";
-import * as XLSX from "xlsx-js-style";
+import type { ExcelSheet } from "./excel-worker";
+
+const EXCEL_TIMEOUT_MS = 15000;
 
 declare global {
   interface Window {
@@ -225,6 +227,7 @@ export function resetPreviewSurface(): void {
     "media-preview",
     "binary-preview",
     "word-preview",
+    "excel-preview",
   );
 
   const monacoDiv = document.getElementById("monacoEditor");
@@ -399,6 +402,40 @@ export async function showWordPreview(blob: Blob) {
   }
 }
 
+// The file is read in a worker, so a harmful file cannot change or freeze the page.
+async function readExcelFile(blob: Blob): Promise<ExcelSheet[]> {
+  const data = await blob.arrayBuffer();
+  const worker = new Worker("/js/excel-worker.js", { type: "module" });
+
+  try {
+    return await new Promise<ExcelSheet[]>((resolve, reject) => {
+      setTimeout(
+        () => reject(new Error("Reading the Excel file took too long")),
+        EXCEL_TIMEOUT_MS,
+      );
+      worker.onmessage = (event) => resolve(event.data);
+      worker.onerror = (event) => reject(new Error(event.message));
+      worker.postMessage(data, [data]);
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
+function createExcelTable(sheet: ExcelSheet): HTMLTableElement {
+  const table = document.createElement("table");
+  for (const row of sheet.rows) {
+    const tableRow = table.insertRow();
+    for (const cell of row) {
+      const tableCell = tableRow.insertCell();
+      tableCell.textContent = cell.text;
+      tableCell.colSpan = cell.colSpan;
+      tableCell.rowSpan = cell.rowSpan;
+    }
+  }
+  return table;
+}
+
 export async function showExcelPreview(blob: Blob) {
   const request = state.previewRequest;
   resetPreviewSurface();
@@ -412,33 +449,30 @@ export async function showExcelPreview(blob: Blob) {
   updateEditorActions();
 
   try {
-    const arrayBuffer = await blob.arrayBuffer();
+    const sheets = await readExcelFile(blob);
     if (request !== state.previewRequest) return;
-    const workbook = XLSX.read(arrayBuffer, { type: "array" });
 
     const container = document.createElement("div");
     container.className = "excel-preview-content";
 
-    workbook.SheetNames.forEach((sheetName) => {
-      const sheet = workbook.Sheets[sheetName];
-
-      if (!sheet) return;
-
-      const html = XLSX.utils.sheet_to_html(sheet);
-
+    for (const sheet of sheets) {
       const sheetContainer = document.createElement("div");
       sheetContainer.className = "excel-sheet";
 
       const heading = document.createElement("h3");
-      heading.textContent = sheetName;
+      heading.textContent = sheet.name;
+      sheetContainer.append(heading, createExcelTable(sheet));
 
-      const tableContainer = document.createElement("div");
-      tableContainer.innerHTML = sanitizePreviewHtml(html);
-
-      sheetContainer.append(heading, tableContainer);
+      if (sheet.isCut) {
+        const notice = document.createElement("p");
+        notice.className = "excel-cut-notice";
+        notice.textContent =
+          "Only a part of this sheet is shown. Use Download to see all of it.";
+        sheetContainer.append(notice);
+      }
 
       container.appendChild(sheetContainer);
-    });
+    }
 
     dom.fileContentBody.appendChild(container);
   } catch (err) {

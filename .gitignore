@@ -72,6 +72,7 @@ bld/
 
 # Generated files (TypeScript & Sass output)
 DocVersion.Server/wwwroot/js/index.js
+DocVersion.Server/wwwroot/js/excel-worker.js
 DocVersion.Server/wwwroot/css/styles.css
 
 # User uploaded files

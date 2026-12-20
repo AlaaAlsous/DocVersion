@@ -332,6 +332,7 @@ DocVersion/
    │  ├─ bin.ts
    │  ├─ display.ts
    │  ├─ encoding.ts
+   │  ├─ excel-worker.ts
    │  ├─ files.ts
    │  ├─ history.ts
    │  ├─ index.ts
