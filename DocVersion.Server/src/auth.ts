@@ -14,6 +14,7 @@ import {
 import { startSignalR } from "./signalr";
 import { getFiles } from "./files";
 import { closePasswordModal } from "./password";
+import { closeHelp, closeUserMenu } from "./menu";
 
 type RefreshResult =
   | { status: "ok"; token: string }
@@ -449,7 +450,8 @@ export async function logout() {
   dom.fileList.innerHTML = "";
 
   dom.logoutBtn.style.display = "none";
-  dom.changePasswordBtn.style.display = "none";
+  closeUserMenu();
+  closeHelp();
   if (!state.resetToken) closePasswordModal();
   setCurrentUser("");
 

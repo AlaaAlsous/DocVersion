@@ -190,8 +190,14 @@ body,
   gap: 0.45rem;
 }
 
+#userMenuWrap {
+  position: relative;
+}
+
 #currentUser {
   display: inline-flex;
+  cursor: pointer;
+  font-family: inherit;
   align-items: center;
   gap: 0.45rem;
   max-width: 220px;
@@ -208,6 +214,137 @@ body,
   transition:
     border-color 0.18s ease,
     box-shadow 0.18s ease;
+
+  &:hover,
+  &[aria-expanded="true"] {
+    border-color: var(--gh-accent);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--modal-input-focus-shadow);
+  }
+}
+
+.user-caret {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: var(--gh-muted);
+}
+
+#userMenu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 270px;
+  padding: 0.4rem;
+  border: 1px solid var(--gh-border);
+  border-radius: 12px;
+  background: var(--gh-canvas);
+  box-shadow: 0 12px 32px var(--gh-shadow);
+  animation: user-menu-in 0.16s ease-out;
+  transform-origin: top right;
+
+  &[hidden] {
+    display: none;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 40px;
+    padding: 0.4rem 0.55rem;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--gh-text);
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      outline: none;
+      background: var(--gh-row-hover);
+
+      .menu-icon {
+        color: var(--gh-accent);
+        border-color: color-mix(in srgb, var(--gh-accent) 35%, var(--gh-border));
+      }
+    }
+  }
+
+  .menu-icon {
+    width: 30px;
+    height: 30px;
+    padding: 6px;
+    flex-shrink: 0;
+    border: 1px solid var(--gh-border);
+    border-radius: 8px;
+    background: var(--gh-subtle-bg);
+    color: var(--gh-muted);
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+  }
+}
+
+@keyframes user-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.user-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.25rem;
+  padding: 0.55rem 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--gh-border);
+}
+
+#userMenuAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--gh-accent) 14%, var(--gh-canvas));
+  color: var(--gh-accent);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.user-menu-who {
+  min-width: 0;
+
+  span {
+    color: var(--gh-muted);
+    font-size: 0.72rem;
+  }
+}
+
+#userMenuEmail {
+  margin: 0.05rem 0 0;
+  color: var(--gh-text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #userAvatar {
@@ -234,8 +371,7 @@ body,
   min-width: 0;
 }
 
-#logoutBtn,
-#changePasswordBtn {
+#logoutBtn {
   display: none;
   align-items: center;
   gap: 0.35rem;
@@ -264,12 +400,6 @@ body,
     border-color: color-mix(in srgb, var(--gh-danger) 30%, var(--gh-border));
     color: var(--gh-danger);
   }
-}
-
-#changePasswordBtn:hover {
-  background: color-mix(in srgb, var(--gh-accent) 6%, var(--gh-canvas));
-  border-color: color-mix(in srgb, var(--gh-accent) 30%, var(--gh-border));
-  color: var(--gh-accent);
 }
 
 #workspaceLayout {
@@ -1131,6 +1261,12 @@ body,
       outline-offset: 2px;
     }
   }
+
+  .btn-icon {
+    display: none;
+    width: 17px;
+    height: 17px;
+  }
 }
 
 #shareBtn {
@@ -1695,7 +1831,8 @@ audio.file-preview-media {
 }
 
 #loginModal,
-#passwordModal {
+#passwordModal,
+#helpModal {
   display: none;
   position: fixed;
   inset: 0;
@@ -1723,6 +1860,61 @@ audio.file-preview-media {
     letter-spacing: 0;
     color: var(--modal-title);
     transform-origin: 50% 50%;
+  }
+}
+
+#helpModal > div {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 2rem);
+  display: flex;
+  flex-direction: column;
+  padding: 1.6rem 1.8rem;
+}
+
+#helpModal .help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.6rem;
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.help-content {
+  @include custom-scrollbar;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 0.4rem;
+  color: var(--gh-text);
+  font-size: 0.92rem;
+  line-height: 1.5;
+
+  h3 {
+    margin: 1.2rem 0 0.4rem;
+    font-size: 1rem;
+    color: var(--modal-title);
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 1.2rem;
+  }
+
+  li + li {
+    margin-top: 0.25rem;
+  }
+
+  code,
+  kbd {
+    padding: 0.05rem 0.35rem;
+    border: 1px solid var(--gh-border);
+    border-radius: 4px;
+    background: var(--gh-subtle-bg);
+    font-family: "Fira Mono", "Consolas", monospace;
+    font-size: 0.82em;
   }
 }
 
@@ -2037,20 +2229,65 @@ audio.file-preview-media {
   }
 
   #file-content-header {
-    row-gap: 0.55rem;
-    align-items: start;
+    column-gap: 0.5rem;
   }
   #fileContentBody {
     font-size: 0.8rem;
   }
 
   #currentUser {
-    max-width: 38px;
-    padding: 0.2rem;
+    max-width: 56px;
+    padding: 0.2rem 0.4rem 0.2rem 0.2rem;
 
     #userName {
       display: none;
     }
+  }
+
+  #helpModal > div {
+    padding: 1.2rem 1.1rem;
+  }
+
+  #sessionControls {
+    position: relative;
+  }
+
+  #userMenuWrap {
+    position: static;
+  }
+
+  #userMenu {
+    width: min(250px, calc(100vw - 1.5rem));
+    padding: 0.3rem;
+    border-radius: 10px;
+
+    button {
+      min-height: 40px;
+      gap: 0.55rem;
+      padding: 0.3rem 0.45rem;
+      font-size: 0.84rem;
+    }
+
+    .menu-icon {
+      width: 26px;
+      height: 26px;
+      padding: 5px;
+    }
+  }
+
+  .user-menu-head {
+    gap: 0.55rem;
+    padding: 0.4rem 0.45rem 0.55rem;
+  }
+
+  #userMenuAvatar {
+    width: 30px;
+    height: 30px;
+    font-size: 0.82rem;
+  }
+
+  #userMenuEmail {
+    font-size: 0.8rem;
   }
 
   #sessionControls {
@@ -2070,8 +2307,23 @@ audio.file-preview-media {
     }
   }
   #file-content-actions {
-    justify-self: start;
-    flex-wrap: wrap;
+    gap: 0.4rem;
+
+    button,
+    #shareBtn.icon-btn {
+      width: 36px;
+      min-width: 36px;
+      height: 36px;
+      padding: 0;
+    }
+
+    .btn-icon {
+      display: block;
+    }
+
+    .btn-text {
+      display: none;
+    }
   }
 
   .item-actions {

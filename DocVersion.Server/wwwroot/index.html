@@ -23,31 +23,38 @@
         alt="Typing SVG"
       />
       <div id="sessionControls">
-        <div id="currentUser" style="display: none">
-          <span id="userAvatar"></span>
-          <span id="userName"></span>
-        </div>
-        <button
-          id="changePasswordBtn"
-          type="button"
-          aria-label="Change password"
-          title="Change password"
-        >
-          <svg
-            class="session-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        <div id="userMenuWrap">
+          <button
+            id="currentUser"
+            type="button"
+            style="display: none"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="userMenu"
+            title="Account"
           >
-            <circle cx="7.5" cy="15.5" r="5.5" />
-            <path d="M21 2l-9.6 9.6" />
-            <path d="M15.5 7.5l3 3L22 7l-3-3" />
-          </svg>
-          <span class="session-text">Password</span>
-        </button>
+            <span id="userAvatar"></span>
+            <span id="userName"></span>
+            <svg class="user-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
+          </button>
+          <div id="userMenu" role="menu" hidden>
+            <div class="user-menu-head">
+              <span id="userMenuAvatar" aria-hidden="true"></span>
+              <div class="user-menu-who">
+                <span>Signed in as</span>
+                <p id="userMenuEmail"></p>
+              </div>
+            </div>
+            <button id="changePasswordBtn" type="button" role="menuitem">
+              <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5" /><path d="M21 2l-9.6 9.6" /><path d="M15.5 7.5l3 3L22 7l-3-3" /></svg>
+              Change password
+            </button>
+            <button id="helpBtn" type="button" role="menuitem">
+              <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+              How to use DocVersion
+            </button>
+          </div>
+        </div>
         <button id="logoutBtn" type="button">
           <svg
             class="session-icon"
@@ -186,7 +193,10 @@
               <span id="fileContentPath" style="display: none"></span>
             </div>
             <div id="file-content-actions">
-              <button id="editBtn" style="display: none">Edit</button>
+              <button id="editBtn" style="display: none" aria-label="Edit" title="Edit">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+                <span class="btn-text">Edit</span>
+              </button>
               <button
                 id="shareBtn"
                 style="display: none"
@@ -194,9 +204,18 @@
                 aria-label="Share file"
                 title="Share file"
               ></button>
-              <button id="stopSharingBtn" style="display: none">Stop sharing</button>
-              <button id="saveBtn" style="display: none">Save</button>
-              <button id="cancelBtn" style="display: none">Cancel</button>
+              <button id="stopSharingBtn" style="display: none" aria-label="Stop sharing" title="Stop sharing">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17H7A5 5 0 0 1 7 7h2" /><path d="M15 7h2a5 5 0 0 1 4 8" /><line x1="8" y1="12" x2="12" y2="12" /><line x1="2" y1="2" x2="22" y2="22" /></svg>
+                <span class="btn-text">Stop sharing</span>
+              </button>
+              <button id="saveBtn" style="display: none" aria-label="Save" title="Save">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <span class="btn-text">Save</span>
+              </button>
+              <button id="cancelBtn" style="display: none" aria-label="Cancel" title="Cancel">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                <span class="btn-text">Cancel</span>
+              </button>
             </div>
           </div>
           <pre id="fileContentBody" class="auto-direction">
@@ -264,6 +283,74 @@ Select a file to preview its content.</pre
           <button id="passwordSubmit" type="submit">Save Password</button>
           <button id="passwordCancel" type="button">Cancel</button>
         </form>
+      </div>
+    </div>
+    <div id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <div>
+        <div class="help-header">
+          <h2 id="helpTitle">How to use DocVersion</h2>
+          <button id="helpClose" type="button" class="metadata-close-btn" aria-label="Close">X</button>
+        </div>
+        <div class="help-content">
+          <p>
+            DocVersion keeps your files online and saves every change as a new
+            version, so you can always go back.
+          </p>
+
+          <h3>Files and folders</h3>
+          <ul>
+            <li>Create a file or folder with the fields at the top, or upload a file or a whole folder.</li>
+            <li>Click a folder to open it and <strong>..</strong> to go back. Click a file to see it.</li>
+            <li>The buttons on each row download, show history, show details, rename and delete. A folder downloads as a ZIP file.</li>
+            <li>The magnifying glass searches in the open folder.</li>
+            <li>Names cannot contain <code>&lt; &gt; : " | ? *</code> or end with a dot or space, so the files also work on Windows.</li>
+          </ul>
+
+          <h3>Edit text</h3>
+          <ul>
+            <li>Open a text file and click <strong>Edit</strong>. Save with <strong>Save</strong> or <kbd>Ctrl</kbd>+<kbd>S</kbd>.</li>
+            <li>Images, PDF, Word, Excel, sound and video are shown but cannot be edited.</li>
+          </ul>
+
+          <h3>Version history</h3>
+          <ul>
+            <li>Click the history button on a file to see all versions. Click a version to look at it.</li>
+            <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> shows an older version and <kbd>Ctrl</kbd>+<kbd>Y</kbd> a newer one.</li>
+            <li><strong>Restore</strong> makes an old version the current one. Nothing is lost, it becomes a new version.</li>
+          </ul>
+
+          <h3>Recycle bin</h3>
+          <ul>
+            <li>Deleted files and folders go to the bin, the trash can above the file list.</li>
+            <li>Restore them there within 30 days. After that they are deleted for good.</li>
+          </ul>
+
+          <h3>Share a file</h3>
+          <ul>
+            <li>Open a file and click the share button. The link is copied and works for 30 days, without login.</li>
+            <li><strong>Stop sharing</strong> makes all links to the file stop working at once.</li>
+          </ul>
+
+          <h3>Sync with your computer</h3>
+          <p>
+            The program <code>DocVersion.Client</code> keeps a folder on your
+            computer the same as your files here. Run it in the folder you want
+            to sync:
+          </p>
+          <ul>
+            <li><code>sync</code> keeps both sides the same while it runs.</li>
+            <li><code>pull</code> makes your folder a copy of the files here.</li>
+            <li><code>push</code> makes the files here a copy of your folder.</li>
+          </ul>
+
+          <h3>Your account</h3>
+          <ul>
+            <li>Click your email at the top to change your password.</li>
+            <li>Forgot it? Click <strong>Forgot password?</strong> when you log in and you get a link by email.</li>
+            <li>You can store 1 GB. All versions and the bin count.</li>
+            <li>Changes show up at once in all your open windows.</li>
+          </ul>
+        </div>
       </div>
     </div>
     <div id="spinner-overlay" style="display: none">

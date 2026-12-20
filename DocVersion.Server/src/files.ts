@@ -43,7 +43,6 @@ export async function getFiles(path = "", isBackground = false) {
   }
   setExplorerPath(state.currentPath);
   dom.logoutBtn.style.display = "inline-flex";
-  dom.changePasswordBtn.style.display = "inline-flex";
 
   if (!isBackground) showSpinner();
   try {

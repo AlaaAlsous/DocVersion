@@ -60,8 +60,8 @@ import {
   restoreFileVersion,
   displayFileHistory,
 } from "./history";
+import { setupUserMenu } from "./menu";
 import {
-  openPasswordModal,
   openPasswordResetLink,
   closePasswordModal,
   changePassword,
@@ -77,7 +77,7 @@ dom.modalModeToggle.addEventListener("click", toggleAuthMode);
 dom.forgotPasswordBtn.addEventListener("click", () => setAuthMode("forgot"));
 window.addEventListener("hashchange", openPasswordResetLink);
 dom.logoutBtn.addEventListener("click", logout);
-dom.changePasswordBtn.addEventListener("click", openPasswordModal);
+setupUserMenu();
 dom.passwordCancel.addEventListener("click", closePasswordModal);
 dom.passwordForm.addEventListener("submit", (event: SubmitEvent) => {
   event.preventDefault();
