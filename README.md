@@ -254,7 +254,7 @@ DocVersion.Client är ett verktyg du kör från kommandoraden (terminal) för at
 | `push`   | Gör servern till en kopia av mappen. Filer som inte finns lokalt flyttas till papperskorgen |
 | `sync`   | Synkar ändringar åt båda håll och fortsätter i realtid (SignalR)                             |
 
-När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen. Samma jämförelse görs när anslutningen kommer tillbaka efter ett avbrott.
+När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen. Medan `sync` körs görs samma jämförelse var femte sekund, men då raderas filer som du tar bort lokalt även på servern. Mappar som heter `.history` eller `.bin` direkt i den synkade mappen hoppas över, eftersom servern använder de namnen själv.
 
 ### Användning
 
