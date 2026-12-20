@@ -8,6 +8,7 @@ using System.Net.Mail;
 using DocVersion.Server.Data;
 using DocVersion.Server.Models;
 using DocVersion.Server.Security;
+using DocVersion.Server.Services;
 
 namespace DocVersion.Server.Controllers;
 
@@ -22,16 +23,19 @@ public class LoginController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IPasswordHasher<UserAccount> _passwordHasher;
     private readonly JwtService _jwtService;
+    private readonly PasswordResetMailer _resetMailer;
 
     public LoginController(
         AppDbContext db,
         IPasswordHasher<UserAccount> passwordHasher,
-        JwtService jwtService
+        JwtService jwtService,
+        PasswordResetMailer resetMailer
     )
     {
         _db = db;
         _passwordHasher = passwordHasher;
         _jwtService = jwtService;
+        _resetMailer = resetMailer;
     }
 
     [HttpPost]
@@ -107,11 +111,35 @@ public class LoginController : ControllerBase
         if (!IsValidNewPassword(request.NewPassword))
             return BadRequest(new { message = $"Password must be at least {MinPasswordLength} characters." });
 
-        user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
-        user.RefreshTokenVersion += 1;
-        await _db.SaveChangesAsync();
-
+        await SetPasswordAsync(user, request.NewPassword);
         return Ok(CreateAuthResponse(user));
+    }
+
+    [HttpPost("forgot")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
+    {
+        if (!_resetMailer.IsAvailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Password reset by email is not set up." });
+
+        var user = await FindUserByEmailAsync(request.Email);
+        if (user is not null)
+            _resetMailer.Send(user.Email, _jwtService.CreateResetToken(user.Email, user.RefreshTokenVersion));
+
+        return Ok(new { message = "If the account exists, a link is on its way. Check your spam folder too." });
+    }
+
+    [HttpPost("reset")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
+    {
+        var user = await FindUserByTokenAsync(request.Token, "reset");
+        if (user is null)
+            return BadRequest(new { message = "The link is no longer valid. Ask for a new one." });
+
+        if (!IsValidNewPassword(request.NewPassword))
+            return BadRequest(new { message = $"Password must be at least {MinPasswordLength} characters." });
+
+        await SetPasswordAsync(user, request.NewPassword);
+        return NoContent();
     }
 
     [HttpPost("refresh")]
@@ -148,14 +176,24 @@ public class LoginController : ControllerBase
         return email is null ? null : await _db.UserAccounts.FirstOrDefaultAsync(x => x.Email == email);
     }
 
-    private async Task<UserAccount?> FindUserByRefreshCookieAsync()
+    // A new version logs out all devices and makes earlier reset links invalid.
+    private async Task SetPasswordAsync(UserAccount user, string password)
     {
-        var refreshToken = Request.Cookies["refreshToken"];
-        if (string.IsNullOrWhiteSpace(refreshToken))
+        user.PasswordHash = _passwordHasher.HashPassword(user, password);
+        user.RefreshTokenVersion += 1;
+        await _db.SaveChangesAsync();
+    }
+
+    private Task<UserAccount?> FindUserByRefreshCookieAsync() =>
+        FindUserByTokenAsync(Request.Cookies["refreshToken"], "refresh");
+
+    private async Task<UserAccount?> FindUserByTokenAsync(string? token, string tokenType)
+    {
+        if (string.IsNullOrWhiteSpace(token))
             return null;
 
-        var principal = _jwtService.ValidateRefreshToken(refreshToken);
-        if (principal?.FindFirstValue("token_type") != "refresh")
+        var principal = _jwtService.ValidateToken(token, tokenType);
+        if (principal is null)
             return null;
 
         var user = await FindUserByEmailAsync(principal.FindFirstValue(ClaimTypes.Email));
@@ -221,4 +259,6 @@ public class LoginController : ControllerBase
 
     public record AuthRequest(string Email, string Password);
     public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+    public record ForgotPasswordRequest(string Email);
+    public record ResetPasswordRequest(string Token, string NewPassword);
 }

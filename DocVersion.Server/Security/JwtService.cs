@@ -8,6 +8,8 @@ namespace DocVersion.Server.Security;
 
 public class JwtService
 {
+    public const int ResetTokenMinutes = 30;
+
     private readonly JwtOptions _jwtOptions;
 
     public JwtService(IOptions<JwtOptions> jwtOptions)
@@ -23,7 +25,10 @@ public class JwtService
         );
     }
 
-    public ClaimsPrincipal? ValidateRefreshToken(string refreshToken)
+    public string CreateResetToken(string email, int refreshTokenVersion) =>
+        CreateToken(email, "reset", TimeSpan.FromMinutes(ResetTokenMinutes), refreshTokenVersion);
+
+    public ClaimsPrincipal? ValidateToken(string token, string tokenType)
     {
         var validationParameters = new TokenValidationParameters
         {
@@ -40,7 +45,8 @@ public class JwtService
         var handler = new JwtSecurityTokenHandler();
         try
         {
-            return handler.ValidateToken(refreshToken, validationParameters, out _);
+            var principal = handler.ValidateToken(token, validationParameters, out _);
+            return principal.FindFirstValue("token_type") == tokenType ? principal : null;
         }
         catch
         {

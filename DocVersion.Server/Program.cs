@@ -1,3 +1,4 @@
+using Azure;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Microsoft.AspNetCore.Identity;
@@ -32,6 +33,16 @@ if (!string.IsNullOrEmpty(keyVaultUrl))
 
     var jwtSecret = await secretClient.GetSecretAsync("Jwt-Key");
     builder.Configuration["Jwt:Key"] = jwtSecret.Value.Value;
+
+    try
+    {
+        var smtpSecret = await secretClient.GetSecretAsync("Smtp-Password");
+        builder.Configuration["Smtp:Password"] = smtpSecret.Value.Value;
+    }
+    catch (RequestFailedException ex) when (ex.Status == StatusCodes.Status404NotFound)
+    {
+        // Email is optional. Without this secret only password reset is unavailable.
+    }
 }
 else if (!builder.Environment.IsDevelopment())
 {
@@ -73,6 +84,9 @@ builder.Services.AddScoped<JwtService>();
 builder.Services.AddScoped<FileService>();
 builder.Services.AddSingleton<BlobStorageService>();
 builder.Services.AddHostedService<BinCleanupService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<PasswordResetMailer>();
+builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection("Smtp"));
 builder.Services.AddSingleton<IUserIdProvider, NameUserIdProvider>();
 builder.Services.AddAuthRateLimiter();
 
