@@ -195,7 +195,7 @@ Systemet använder följande Azure-tjänster:
 - Dark mode via `prefers-color-scheme: dark`
 - Spinner overlay vid API-anrop
 - Fel-/success-meddelanden med auto-dismiss
-- Bekräftelsedialoger (Yes/No) för destruktiva operationer
+- Gemensam bekräftelsedialog för att ta bort, tömma papperskorgen och sluta dela, med röd knapp för det som inte går att ångra
 - Responsiv design anpassad för desktop och mobil
 
 ---
@@ -341,6 +341,7 @@ DocVersion/
    ├─ src/
    │  ├─ auth.ts
    │  ├─ bin.ts
+   │  ├─ confirm.ts
    │  ├─ display.ts
    │  ├─ encoding.ts
    │  ├─ excel-worker.ts
