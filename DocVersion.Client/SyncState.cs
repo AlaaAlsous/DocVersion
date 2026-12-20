@@ -10,7 +10,7 @@ internal sealed class SyncState
     private string? _savedJson;
 
     public Dictionary<string, SyncedFile> Files { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
-    public HashSet<string> EmptyFolders { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Folders { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public void Load(string serverUrl, string? email, string cwd)
     {
@@ -29,7 +29,7 @@ internal sealed class SyncState
                 return;
 
             Files = new(data.Files, StringComparer.OrdinalIgnoreCase);
-            EmptyFolders = new(data.EmptyFolders, StringComparer.OrdinalIgnoreCase);
+            Folders = new(data.Folders ?? [], StringComparer.OrdinalIgnoreCase);
         }
         catch (JsonException)
         {
@@ -42,7 +42,7 @@ internal sealed class SyncState
         if (_path is null)
             return;
 
-        var json = JsonSerializer.Serialize(new StateData(Files, EmptyFolders));
+        var json = JsonSerializer.Serialize(new StateData(Files, Folders));
         if (json == _savedJson)
             return;
 
@@ -52,5 +52,5 @@ internal sealed class SyncState
         _savedJson = json;
     }
 
-    private sealed record StateData(Dictionary<string, SyncedFile> Files, HashSet<string> EmptyFolders);
+    private sealed record StateData(Dictionary<string, SyncedFile> Files, HashSet<string>? Folders);
 }
