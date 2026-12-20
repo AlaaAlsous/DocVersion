@@ -6,6 +6,8 @@ import { decodeText } from "./encoding";
 import type { ExcelSheet } from "./excel-worker";
 
 const EXCEL_TIMEOUT_MS = 15000;
+const MAX_LINES_SHOWN_AT_ONCE = 5000;
+const LINES_PER_BLOCK = 500;
 
 declare global {
   interface Window {
@@ -270,6 +272,56 @@ export function setFileContentHeader(filePath = "", contextLabel = "") {
   dom.fileContentPath.style.display = "inline-block";
 }
 
+function createLineRows(lines: string[], firstLine: number): HTMLElement[] {
+  return lines.map((line, idx) => {
+    const row = document.createElement("div");
+    row.className = "file-preview-line";
+    const num = document.createElement("span");
+    num.className = "file-preview-linenum";
+    num.textContent = (firstLine + idx + 1).toString();
+    const code = document.createElement("span");
+    code.className = "file-preview-code";
+    code.textContent = line || "\u200B";
+    row.append(num, code);
+    return row;
+  });
+}
+
+// A large file would freeze the page, so its lines are created when they are scrolled into view.
+function showLinesOnScroll(container: HTMLElement, lines: string[]) {
+  const firstLines = new Map<Element, number>();
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        const firstLine = firstLines.get(target) ?? 0;
+        target.append(
+          ...createLineRows(
+            lines.slice(firstLine, firstLine + LINES_PER_BLOCK),
+            firstLine,
+          ),
+        );
+        (target as HTMLElement).style.height = "";
+      }
+    },
+    { root: dom.fileContentBody, rootMargin: "1000px 0px" },
+  );
+
+  container.append(...createLineRows([""], 0));
+  const lineHeight = container.getBoundingClientRect().height;
+  container.replaceChildren();
+
+  for (let line = 0; line < lines.length; line += LINES_PER_BLOCK) {
+    const block = document.createElement("div");
+    const lineCount = Math.min(LINES_PER_BLOCK, lines.length - line);
+    block.style.height = `${lineCount * lineHeight}px`;
+    firstLines.set(block, line);
+    container.append(block);
+    observer.observe(block);
+  }
+}
+
 export function showTextPreview(
   text: string,
   { editable = true }: { editable?: boolean } = {},
@@ -300,21 +352,13 @@ export function showTextPreview(
     const lines = text.split("\n");
     const container = document.createElement("div");
     container.className = "file-preview-lines";
-    lines.forEach((line, idx) => {
-      const row = document.createElement("div");
-      row.className = "file-preview-line";
-      const num = document.createElement("span");
-      num.className = "file-preview-linenum";
-      num.textContent = (idx + 1).toString();
-      const code = document.createElement("span");
-      code.className = "file-preview-code";
-      code.textContent = line || "\u200B";
-      row.appendChild(num);
-      row.appendChild(code);
-      container.appendChild(row);
-    });
     dom.fileContentBody.innerHTML = "";
     dom.fileContentBody.appendChild(container);
+    if (lines.length > MAX_LINES_SHOWN_AT_ONCE) {
+      showLinesOnScroll(container, lines);
+    } else {
+      container.append(...createLineRows(lines, 0));
+    }
   } else {
     dom.fileContentBody.textContent = text || "This file is empty.";
   }
