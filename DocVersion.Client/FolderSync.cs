@@ -205,6 +205,13 @@ internal class FolderSync
         if (changes.Count == 0)
             return;
 
+        var waitingMoves = await ProcessLocalMovesAsync(changes, token);
+        foreach (var path in changes.Where(path => IsPartOfAny(path, waitingMoves)).ToList())
+        {
+            changes.Remove(path);
+            AddLocalChange(path, restartWait: false);
+        }
+
         await DeleteOnServerAsync(changes.Where(IsDeletedLocally).ToList(), token);
 
         foreach (var path in changes.Where(IsNewLocalFolder).OrderBy(path => path.Length))
@@ -291,6 +298,97 @@ internal class FolderSync
             response.EnsureSuccessStatusCode();
         }
     }
+
+    // Windows reports a move to another folder as one deleted and one created item.
+    private async Task<List<string>> ProcessLocalMovesAsync(List<string> changes, CancellationToken token)
+    {
+        var waiting = new List<string>();
+        var deleted = changes.Where(IsDeletedLocally).Select(GetTopDeletedPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (deleted.Count == 0)
+            return waiting;
+
+        List<string> created;
+        lock (_changesLock)
+            created = _localChanges.Keys.Concat(changes).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        created.RemoveAll(path => IsKnown(path) || !ExistsLocally(path));
+        if (created.Count == 0)
+            return waiting;
+
+        foreach (var deletedPath in deleted)
+        {
+            foreach (var oldPath in GetKnownFiles(deletedPath).Prepend(deletedPath))
+            {
+                var matches = created.Where(path => IsMoved(oldPath, path)).ToList();
+                if (!IsKnown(oldPath) || matches is not [var newPath])
+                    continue;
+
+                var isHandled = false;
+                if (changes.Contains(newPath))
+                {
+                    await TryAsync(newPath, async () =>
+                    {
+                        await MoveOnServerAsync(oldPath, newPath, token);
+                        isHandled = true;
+                    }, token);
+                }
+
+                if (!isHandled)
+                    waiting.AddRange([deletedPath, newPath]);
+
+                created.Remove(newPath);
+            }
+        }
+
+        return waiting;
+    }
+
+    private bool IsMoved(string oldPath, string newPath)
+    {
+        if (!IsSamePath(Path.GetFileName(oldPath), Path.GetFileName(newPath)))
+            return false;
+
+        var files = GetKnownFiles(oldPath);
+        return files.Count > 0 && files.All(path =>
+        {
+            var file = new FileInfo(GetLocalPath(newPath + path[oldPath.Length..]));
+            return file.Exists && file.Length == _state.Files[path].Length && file.LastWriteTimeUtc == _state.Files[path].Modified;
+        });
+    }
+
+    private async Task MoveOnServerAsync(string oldPath, string newPath, CancellationToken token)
+    {
+        var files = GetKnownFiles(oldPath).ToDictionary(path => newPath + path[oldPath.Length..], path => _state.Files[path]);
+        var changedOnServer = new HashSet<string>();
+
+        foreach (var path in files.Keys)
+        {
+            var oldFile = oldPath + path[newPath.Length..];
+            if (await GetServerMetadataAsync(oldFile, token) is { } metadata && !IsSameServerVersion(oldFile, metadata))
+                changedOnServer.Add(path);
+        }
+
+        await RenameOnServerAsync(oldPath, newPath, token);
+        if (IsKnown(oldPath))
+            return;
+
+        foreach (var (path, synced) in files)
+        {
+            if (changedOnServer.Contains(path))
+            {
+                _state.Files[path] = synced;
+                _compareNow = true;
+                continue;
+            }
+
+            // Another file can have the same name, size and time. The server saves no new version of identical content.
+            _state.Files.Remove(path);
+            await TryAsync(path, () => UploadAsync(path, token), token);
+        }
+    }
+
+    private List<string> GetKnownFiles(string path) =>
+        _state.Files.ContainsKey(path) ? [path] : _state.Files.Keys.Where(file => IsSameOrInside(file, path)).ToList();
 
     private async Task DeleteOnServerAsync(List<string> changes, CancellationToken token)
     {
@@ -422,7 +520,8 @@ internal class FolderSync
 
         foreach (var (type, path) in events)
         {
-            if (path.Length == 0 || IsIgnored(path))
+            var isRename = type is EventsType.FileRenamed or EventsType.FolderRenamed;
+            if (path.Length == 0 || (!isRename && IsIgnored(path)))
                 continue;
 
             switch (type)
@@ -458,7 +557,7 @@ internal class FolderSync
 
     private async Task RenameLocallyAsync(string payload, CancellationToken token)
     {
-        if (payload.Split('|') is not [var oldPath, var newPath] || !IsKnown(oldPath) || !ExistsLocally(oldPath))
+        if (payload.Split('|') is not [var oldPath, var newPath] || !IsKnown(oldPath) || !ExistsLocally(oldPath) || IsIgnored(newPath))
             return;
 
         if (!IsSamePath(oldPath, newPath) &&
@@ -553,7 +652,7 @@ internal class FolderSync
     {
         foreach (var path in _state.Files.Keys.Where(path => !serverPaths.Contains(path)).ToList())
         {
-            if (_notYetListed.Contains(path) || !IsUnchangedSinceSync(path))
+            if (_notYetListed.Contains(path) || IsIgnored(path) || !IsUnchangedSinceSync(path))
             {
                 _state.Files.Remove(path);
                 continue;
@@ -580,6 +679,9 @@ internal class FolderSync
                 continue;
 
             _state.Folders.Remove(path);
+            if (IsIgnored(path))
+                continue;
+
             var localPath = GetLocalPath(path);
 
             try
@@ -730,12 +832,15 @@ internal class FolderSync
     }
 
     private static bool IsIgnored(string path) =>
-        ignoredFiles.Contains(Path.GetFileName(path)) || ignoredRootNames.Contains(path.Split('/')[0]);
+        ignoredFiles.Contains(Path.GetFileName(path)) || ignoredRootNames.Contains(path.Split('/')[0]) || Program.IsSkipped(path);
 
     private static bool IsSamePath(string path, string other) => path.Equals(other, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSameOrInside(string path, string folder) =>
         IsSamePath(path, folder) || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPartOfAny(string path, List<string> others) =>
+        others.Any(other => IsSameOrInside(path, other) || IsSameOrInside(other, path));
 
     private static string GetConflictPath(string localPath)
     {

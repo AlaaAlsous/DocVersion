@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using DocVersion.Client;
@@ -9,6 +10,8 @@ using System.Net.Http.Headers;
 class Program
 {
     private static readonly SyncState syncState = new();
+
+    private static readonly ConcurrentDictionary<string, bool> skippedPaths = new();
 
     private static readonly JsonSerializerOptions fileTreeJsonOptions = new(JsonSerializerDefaults.Web) { MaxDepth = 1024 };
 
@@ -94,8 +97,33 @@ class Program
         if (files.Values.Any(entry => !entry.IsFile && entry.Content is null))
             throw new Exception("The server does not list files in subfolders. Update DocVersion.Server first. Nothing was changed.");
 
+        SkipForbiddenNames(files);
         return files;
     }
+
+    private static void SkipForbiddenNames(Dictionary<string, FileMetadata> files, string parent = "")
+    {
+        foreach (var (name, entry) in files.ToList())
+        {
+            if (IsSkipped(name, parent + name))
+                files.Remove(name);
+            else if (entry.Content is not null)
+                SkipForbiddenNames(entry.Content, $"{parent}{name}/");
+        }
+    }
+
+    private static bool IsSkipped(string name, string path)
+    {
+        if (FileHelper.FindForbiddenName(name) is null)
+            return false;
+
+        if (skippedPaths.TryAdd(path, true))
+            MessageColor($"Skipped {path}: the name does not work on Windows. Rename it to sync it.", ConsoleColor.Yellow);
+
+        return true;
+    }
+
+    internal static bool IsSkipped(string path) => IsSkipped(path, path);
 
     private static async Task Pull(HttpClient client, string serverUrl, string cwd)
     {
@@ -150,7 +178,7 @@ class Program
         foreach (var localFile in localFiles)
         {
             var relativePath = Path.GetRelativePath(cwd, localFile).Replace("\\", "/");
-            if (serverFilePaths.Contains(relativePath))
+            if (serverFilePaths.Contains(relativePath) || IsSkipped(relativePath))
                 continue;
 
             try
@@ -181,7 +209,7 @@ class Program
         foreach (var localDir in localDirs)
         {
             var relativeDirPath = Path.GetRelativePath(cwd, localDir).Replace("\\", "/");
-            if (serverFolderPaths.Contains(relativeDirPath))
+            if (serverFolderPaths.Contains(relativeDirPath) || IsSkipped(relativeDirPath))
                 continue;
 
             try
