@@ -1,3 +1,4 @@
+using Azure.Storage;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Azure.Identity;
@@ -7,6 +8,16 @@ namespace DocVersion.Server.Services
 {
     public class BlobStorageService
     {
+        private static readonly BlobUploadOptions UploadOptions = new()
+        {
+            TransferOptions = new StorageTransferOptions
+            {
+                InitialTransferSize = 8 * 1024 * 1024,
+                MaximumTransferSize = 8 * 1024 * 1024,
+                MaximumConcurrency = 2
+            }
+        };
+
         private readonly BlobContainerClient _container;
 
         public BlobStorageService(IConfiguration config)
@@ -73,7 +84,7 @@ namespace DocVersion.Server.Services
         {
             var blobName = NormalizeBlobName(username, path);
             var blob = _container.GetBlobClient(blobName);
-            await blob.UploadAsync(content, overwrite: true, cancellationToken: ct);
+            await blob.UploadAsync(content, UploadOptions, ct);
         }
 
         public async Task<(System.IO.Stream? Stream, BlobDownloadDetails? Details)> DownloadAsync(

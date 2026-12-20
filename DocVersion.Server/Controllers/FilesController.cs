@@ -41,6 +41,8 @@ public class FilesController : ControllerBase
         Response.Headers["X-Type"] = metadata.IsFile ? "file" : "folder";
         Response.Headers["X-Bytes"] = metadata.Bytes.ToString();
         Response.Headers["X-Extension"] = metadata.Extension ?? "";
+        if (metadata.IsFile)
+            Response.Headers["X-Shared"] = await _fileService.IsSharedAsync(username, filename) ? "true" : "false";
 
         return Ok();
     }

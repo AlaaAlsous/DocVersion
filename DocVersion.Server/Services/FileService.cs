@@ -16,12 +16,16 @@ public class FileService
     private readonly FileExtensionContentTypeProvider _contentTypeProvider = new();
     private readonly IHubContext<EventsHub> _hub;
     private readonly BlobStorageService _blob;
+    private readonly ILogger<FileService> _logger;
 
-    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, BlobStorageService blob)
+    private const int ShareLinkDays = 30;
+
+    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, BlobStorageService blob, ILogger<FileService> logger)
     {
         _dbContext = dbContext;
         _hub = hub;
         _blob = blob;
+        _logger = logger;
     }
 
     private static readonly HashSet<string> IgnoredFiles = new(StringComparer.OrdinalIgnoreCase)
@@ -112,6 +116,23 @@ public class FileService
             await _blob.DeleteAsync(username, from);
     }
 
+    private async Task<List<ShareLink>> GetShareLinksAsync(string username, string path, bool isFile)
+    {
+        var links = await _dbContext.ShareLinks
+            .Where(s => s.Username == username && (isFile ? s.FilePath == path : s.FilePath.StartsWith(path + "/")))
+            .ToListAsync();
+
+        return links
+            .Where(s => isFile ? s.FilePath == path : s.FilePath.StartsWith(path + "/", StringComparison.Ordinal))
+            .ToList();
+    }
+
+    private async Task MoveShareLinksAsync(string username, string oldPath, string newPath, bool isFile)
+    {
+        foreach (var link in await GetShareLinksAsync(username, oldPath, isFile))
+            link.FilePath = newPath + link.FilePath.Substring(oldPath.Length);
+    }
+
     private async Task MoveHistoryAsync(string username, List<FileHistory> histories, Func<string, string> getNewPath)
     {
         var movedIds = histories.Select(h => h.Id).ToHashSet();
@@ -136,18 +157,6 @@ public class FileService
                 history.Version += offset;
             }
         }
-    }
-
-    private static string ComputeSha256Hash(Stream stream)
-    {
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        ms.Position = 0;
-
-        using var sha = SHA256.Create();
-        var hash = sha.ComputeHash(ms);
-
-        return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
     }
 
     public async Task<Dictionary<string, FileMetadata>> GetAllFilesAsync(string username)
@@ -325,8 +334,11 @@ public class FileService
             await IsNameTakenAsync(username, filename, isFile: true, cts))
             return false;
 
-        await _blob.UploadAsync(username, filename, content, cts);
-        await SaveFileVersionAsync(username, filename, cts);
+        await SaveVersionAsync(username, filename, async historyPath =>
+        {
+            await _blob.UploadAsync(username, historyPath, content, cts);
+            return true;
+        }, cts);
         return true;
     }
 
@@ -361,83 +373,89 @@ public class FileService
             return;
 
         string? oldHash = null;
-        bool fileExisted = await _blob.ExistsAsync(username, filename, cts);
+        var (oldStream, _) = await _blob.DownloadAsync(username, filename, cts);
 
-        if (fileExisted)
+        if (oldStream != null)
         {
-            var (oldStream, _) = await _blob.DownloadAsync(username, filename, cts);
-            if (oldStream != null)
-            {
-                oldHash = ComputeSha256Hash(oldStream);
-                await oldStream.DisposeAsync();
-            }
+            await using (oldStream)
+                oldHash = Convert.ToHexString(await SHA256.HashDataAsync(oldStream, cts));
         }
         else if (await IsNameTakenAsync(username, filename, isFile: true, cts))
         {
             throw FilePathException.NameTaken();
         }
 
-        using (var ms = new MemoryStream())
+        await SaveVersionAsync(username, filename, async historyPath =>
         {
-            await content.CopyToAsync(ms, cts);
-            ms.Position = 0;
-            await _blob.UploadAsync(username, filename, ms, cts);
-
-            ms.Position = 0;
-            var newHash = ComputeSha256Hash(ms);
-
-            if (!fileExisted || oldHash != newHash)
-            {
-                await SaveFileVersionAsync(username, filename, cts);
-            }
-        }
+            using var sha = SHA256.Create();
+            await using var hashingStream = new CryptoStream(content, sha, CryptoStreamMode.Read, leaveOpen: true);
+            await _blob.UploadAsync(username, historyPath, hashingStream, cts);
+            return Convert.ToHexString(sha.Hash!) != oldHash;
+        }, cts);
     }
-    private async Task SaveFileVersionAsync(string username, string filename, CancellationToken cts = default)
+
+    private async Task SaveVersionAsync(
+        string username, string filename, Func<string, Task<bool>> writeAsync, CancellationToken cts = default)
     {
-        filename = NormalizePath(filename);
-
-        if (ShouldIgnoreFile(filename))
-            return;
-
-        var (currentStream, _) = await _blob.DownloadAsync(username, filename, cts);
-        if (currentStream == null) return;
-
-        var strategy = _dbContext.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
+        var historyPath = $".history/{filename}/{Guid.NewGuid():N}.bin";
+        try
         {
-            using var transaction = await _dbContext.Database.BeginTransactionAsync(cts);
+            if (!await writeAsync(historyPath))
+            {
+                await _blob.DeleteAsync(username, historyPath);
+                return;
+            }
 
+            await AddVersionAsync(username, filename, historyPath, cts);
+        }
+        catch
+        {
+            try { await _blob.DeleteAsync(username, historyPath); }
+            catch { }
+
+            throw;
+        }
+
+        await _blob.CopyAsync(username, historyPath, filename);
+    }
+
+    private async Task AddVersionAsync(string username, string filename, string historyPath, CancellationToken cts)
+    {
+        const int maxAttempts = 5;
+        var props = await _blob.GetPropertiesAsync(username, historyPath, cts);
+
+        var newVersion = new FileHistory
+        {
+            Username = username,
+            FilePath = filename,
+            StoragePath = $"{username}/{historyPath}",
+            SizeBytes = props?.ContentLength ?? 0,
+            CreatedAt = DateTime.UtcNow
+        };
+        _dbContext.FileHistories.Add(newVersion);
+
+        for (var attempt = 1; ; attempt++)
+        {
             var lastVersion = await _dbContext.FileHistories
                 .Where(f => f.Username == username && f.FilePath == filename)
-                .OrderByDescending(f => f.Version)
-                .Select(f => f.Version)
-                .FirstOrDefaultAsync(cts);
+                .MaxAsync(f => (int?)f.Version, cts) ?? 0;
+            newVersion.Version = lastVersion + 1;
 
-            var nextVersion = lastVersion + 1;
-            var historyPath = $".history/{filename}/{nextVersion}-{Guid.NewGuid():N}.bin";
-
-            using (currentStream)
-            using (var copy = new MemoryStream())
+            try
             {
-                await currentStream.CopyToAsync(copy, cts);
-                copy.Position = 0;
-                await _blob.UploadAsync(username, historyPath, copy, cts);
-
-                var newVersion = new FileHistory
-                {
-                    Username = username,
-                    FilePath = filename,
-                    Version = nextVersion,
-                    StoragePath = $"{username}/{historyPath}",
-                    SizeBytes = copy.Length,
-                    CreatedAt = DateTime.UtcNow
-                };
-
-                _dbContext.FileHistories.Add(newVersion);
                 await _dbContext.SaveChangesAsync(cts);
-                await transaction.CommitAsync(cts);
+                return;
             }
-        });
+            catch (DbUpdateException)
+            {
+                // Another save of the same file may have taken this version number.
+                if (attempt == maxAttempts)
+                {
+                    _dbContext.Entry(newVersion).State = EntityState.Detached;
+                    throw;
+                }
+            }
+        }
     }
 
     public async Task<List<FileHistory>> GetFileHistoryAsync(string username, string filename, CancellationToken cts = default)
@@ -479,21 +497,14 @@ public class FileService
         if (fileVersion == null)
             throw new InvalidOperationException("File version not found.");
 
-        var blobName = fileVersion.StoragePath;
-        var (versionStream, _) = await _blob.DownloadAsync(username, StripUserPrefix(username, blobName), cts);
-        if (versionStream == null)
-            throw new InvalidOperationException("Stored file version not found.");
-
-        using (versionStream)
-        using (var ms = new MemoryStream())
+        var versionPath = StripUserPrefix(username, fileVersion.StoragePath);
+        await SaveVersionAsync(username, filename, async historyPath =>
         {
-            await versionStream.CopyToAsync(ms, cts);
-            ms.Position = 0;
-            await _blob.UploadAsync(username, filename, ms, cts);
-        }
-
-        await SaveFileVersionAsync(username, filename, cts);
+            await _blob.CopyAsync(username, versionPath, historyPath, cts);
+            return true;
+        }, cts);
     }
+
     public async Task<List<(string File, bool Success, string? Error)>> UploadFilesAsync(
         string username,
         IEnumerable<(string FileName, Stream Content)> files,
@@ -536,6 +547,7 @@ public class FileService
         await MoveBlobsAsync(username, [(oldFilename, newFilename)], async () =>
         {
             await MoveHistoryAsync(username, histories, _ => newFilename);
+            await MoveShareLinksAsync(username, oldFilename, newFilename, isFile: true);
             await _dbContext.SaveChangesAsync();
         });
 
@@ -570,6 +582,7 @@ public class FileService
         await MoveBlobsAsync(username, moves, async () =>
         {
             await MoveHistoryAsync(username, histories, path => newFoldername + path.Substring(oldFoldername.Length));
+            await MoveShareLinksAsync(username, oldFoldername, newFoldername, isFile: false);
             await _dbContext.SaveChangesAsync();
         });
 
@@ -584,7 +597,9 @@ public class FileService
         if (allBlobs.Count == 0)
             return null;
 
-        var zipStream = new MemoryStream();
+        var zipStream = new FileStream(
+            Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.zip"), FileMode.CreateNew, FileAccess.ReadWrite,
+            FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
 
         using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, true))
         {
@@ -652,6 +667,7 @@ public class FileService
         };
 
         _dbContext.BinItems.Add(binItem);
+        _dbContext.ShareLinks.RemoveRange(await GetShareLinksAsync(username, filename, isFile: true));
         await MoveBlobsAsync(username, [(filename, binStoragePath)], () => _dbContext.SaveChangesAsync());
 
         await _hub.Clients.User(username)
@@ -696,6 +712,7 @@ public class FileService
         };
 
         _dbContext.BinItems.Add(binItem);
+        _dbContext.ShareLinks.RemoveRange(await GetShareLinksAsync(username, foldername.TrimEnd('/'), isFile: false));
         await MoveBlobsAsync(username, moves, () => _dbContext.SaveChangesAsync());
 
         await _hub.Clients.User(username)
@@ -778,29 +795,7 @@ public class FileService
         if (binItem == null)
             return false;
 
-        if (binItem.IsFile)
-        {
-            await _blob.DeleteAsync(username, binItem.StoragePath);
-        }
-        else
-        {
-            var allInBin = await _blob.ListAllFilesRecursiveAsync(username, binItem.StoragePath.TrimEnd('/'));
-            foreach (var fullName in allInBin)
-            {
-                var relative = fullName.Substring($"{username}/".Length);
-                await _blob.DeleteAsync(username, relative);
-            }
-
-            var prefix = binItem.StoragePath.TrimEnd('/') + "/";
-            var histories = await _dbContext.FileHistories
-                .Where(f => f.Username == username && f.FilePath.StartsWith(prefix))
-                .ToListAsync();
-
-            _dbContext.FileHistories.RemoveRange(histories);
-        }
-
-        _dbContext.BinItems.Remove(binItem);
-        await _dbContext.SaveChangesAsync();
+        await DeleteBinItemAsync(binItem);
 
         await _hub.Clients.User(username)
             .SendAsync("Event", (int)EventsType.BinPermanentDeleted, binItem.OriginalPath);
@@ -815,33 +810,10 @@ public class FileService
             .ToListAsync();
 
         foreach (var binItem in items)
-        {
-            if (binItem.IsFile)
-            {
-                await _blob.DeleteAsync(binItem.Username, binItem.StoragePath);
-            }
-            else
-            {
-                var allInBin = await _blob.ListAllFilesRecursiveAsync(binItem.Username, binItem.StoragePath.TrimEnd('/'));
-                foreach (var fullName in allInBin)
-                {
-                    var relative = fullName.Substring($"{binItem.Username}/".Length);
-                    await _blob.DeleteAsync(binItem.Username, relative);
-                }
-
-                var prefix = binItem.StoragePath.TrimEnd('/') + "/";
-                var histories = await _dbContext.FileHistories
-                    .Where(f => f.Username == binItem.Username && f.FilePath.StartsWith(prefix))
-                    .ToListAsync();
-                _dbContext.FileHistories.RemoveRange(histories);
-            }
-
-            _dbContext.BinItems.Remove(binItem);
-        }
+            await DeleteBinItemAsync(binItem);
 
         if (items.Count > 0)
         {
-            await _dbContext.SaveChangesAsync();
             await _hub.Clients.User(username)
                 .SendAsync("Event", (int)EventsType.BinEmptied, username);
         }
@@ -855,32 +827,71 @@ public class FileService
 
         foreach (var binItem in expired)
         {
-            if (binItem.IsFile)
+            try
             {
-                await _blob.DeleteAsync(binItem.Username, binItem.StoragePath);
+                await DeleteBinItemAsync(binItem);
             }
-            else
+            catch (Exception ex)
             {
-                var allInBin = await _blob.ListAllFilesRecursiveAsync(binItem.Username, binItem.StoragePath.TrimEnd('/'));
-                foreach (var fullName in allInBin)
-                {
-                    var relative = fullName.Substring($"{binItem.Username}/".Length);
-                    await _blob.DeleteAsync(binItem.Username, relative);
-                }
-
-                var prefix = binItem.StoragePath.TrimEnd('/') + "/";
-                var histories = await _dbContext.FileHistories
-                    .Where(f => f.Username == binItem.Username && f.FilePath.StartsWith(prefix))
-                    .ToListAsync();
-
-                _dbContext.FileHistories.RemoveRange(histories);
+                _logger.LogError(ex, "Could not delete expired bin item {BinItemId}", binItem.Id);
             }
+        }
+    }
 
-            _dbContext.BinItems.Remove(binItem);
+    private async Task DeleteBinItemAsync(BinItem binItem)
+    {
+        var username = binItem.Username;
+        var storagePath = binItem.StoragePath.TrimEnd('/');
+
+        if (binItem.IsFile)
+        {
+            await _blob.DeleteAsync(username, storagePath);
+        }
+        else
+        {
+            foreach (var fullName in await _blob.ListAllFilesRecursiveAsync(username, storagePath))
+                await _blob.DeleteAsync(username, StripUserPrefix(username, fullName));
         }
 
-        if (expired.Count > 0)
-            await _dbContext.SaveChangesAsync();
+        var histories = await GetBinItemHistoryAsync(binItem);
+        var ids = histories.Select(h => h.Id).ToList();
+        var storagePaths = histories.Select(h => h.StoragePath).Distinct().ToList();
+        var pathsStillInUse = await _dbContext.FileHistories
+            .Where(f => f.Username == username && storagePaths.Contains(f.StoragePath) && !ids.Contains(f.Id))
+            .Select(f => f.StoragePath)
+            .ToListAsync();
+
+        foreach (var path in storagePaths.Except(pathsStillInUse))
+            await _blob.DeleteAsync(username, StripUserPrefix(username, path));
+
+        _dbContext.FileHistories.RemoveRange(histories);
+        _dbContext.BinItems.Remove(binItem);
+        await _dbContext.SaveChangesAsync();
+    }
+
+    private async Task<List<FileHistory>> GetBinItemHistoryAsync(BinItem binItem)
+    {
+        if (!binItem.IsFile)
+        {
+            var prefix = binItem.StoragePath.TrimEnd('/') + "/";
+            return await _dbContext.FileHistories
+                .Where(f => f.Username == binItem.Username && f.FilePath.StartsWith(prefix))
+                .ToListAsync();
+        }
+
+        // The history of a deleted file stays at its original path, where a newer file or bin item can share it.
+        var isShared = await _blob.ExistsAsync(binItem.Username, binItem.OriginalPath) ||
+                       await _dbContext.BinItems.AnyAsync(b =>
+                           b.Username == binItem.Username && b.IsFile &&
+                           b.OriginalPath == binItem.OriginalPath && b.Id != binItem.Id);
+        if (isShared)
+            return [];
+
+        var histories = await _dbContext.FileHistories
+            .Where(f => f.Username == binItem.Username && f.FilePath == binItem.OriginalPath)
+            .ToListAsync();
+
+        return histories.Where(h => h.FilePath == binItem.OriginalPath).ToList();
     }
 
     public async Task<ShareLink> CreateShareLinkAsync(string username, string filePath)
@@ -904,8 +915,22 @@ public class FileService
 
     public async Task<ShareLink?> GetShareLinkByTokenAsync(string token)
     {
+        var oldestValid = DateTime.UtcNow.AddDays(-ShareLinkDays);
         return await _dbContext.ShareLinks
-            .FirstOrDefaultAsync(s => s.Token == token);
+            .FirstOrDefaultAsync(s => s.Token == token && s.CreatedAt > oldestValid);
+    }
+
+    public async Task<bool> IsSharedAsync(string username, string filePath)
+    {
+        var oldestValid = DateTime.UtcNow.AddDays(-ShareLinkDays);
+        var links = await GetShareLinksAsync(username, NormalizePath(filePath), isFile: true);
+        return links.Any(s => s.CreatedAt > oldestValid);
+    }
+
+    public async Task RemoveShareLinksAsync(string username, string filePath)
+    {
+        _dbContext.ShareLinks.RemoveRange(await GetShareLinksAsync(username, NormalizePath(filePath), isFile: true));
+        await _dbContext.SaveChangesAsync();
     }
 
     public async Task<bool> FileExistsAsync(string username, string filename)

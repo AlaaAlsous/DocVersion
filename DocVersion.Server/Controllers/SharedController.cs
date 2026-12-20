@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using DocVersion.Server.Services;
 
@@ -12,6 +14,17 @@ public class SharedController : ControllerBase
     public SharedController(FileService fileService)
     {
         _fileService = fileService;
+    }
+
+    [HttpDelete]
+    [Authorize]
+    public async Task<IActionResult> StopSharing([FromQuery] string filePath)
+    {
+        var username = User.FindFirstValue(ClaimTypes.Name);
+        if (string.IsNullOrEmpty(username)) return Unauthorized();
+
+        await _fileService.RemoveShareLinksAsync(username, filePath);
+        return NoContent();
     }
 
     [HttpGet("{token}")]

@@ -109,6 +109,11 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Limits.MaxRequestBodySize = 1_000_000_000;
 });
 
+builder.Services.Configure<IISServerOptions>(options =>
+{
+    options.MaxRequestBodySize = 1_000_000_000;
+});
+
 var app = builder.Build();
 
 if (runsInAppService)
