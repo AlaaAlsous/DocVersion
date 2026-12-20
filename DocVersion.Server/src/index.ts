@@ -59,6 +59,11 @@ import {
   restoreFileVersion,
   displayFileHistory,
 } from "./history";
+import {
+  openPasswordModal,
+  closePasswordModal,
+  changePassword,
+} from "./password";
 import { startSignalR } from "./signalr";
 import { displayFiles } from "./display";
 import { renderFileList } from "./display";
@@ -68,6 +73,12 @@ dom.createFolderBtn.addEventListener("click", createFolder);
 dom.modalSubmit.addEventListener("click", submitAuthForm);
 dom.modalModeToggle.addEventListener("click", toggleAuthMode);
 dom.logoutBtn.addEventListener("click", logout);
+dom.changePasswordBtn.addEventListener("click", openPasswordModal);
+dom.passwordCancel.addEventListener("click", closePasswordModal);
+dom.passwordForm.addEventListener("submit", (event: SubmitEvent) => {
+  event.preventDefault();
+  void changePassword();
+});
 
 dom.editBtn.addEventListener("click", editFile);
 dom.shareBtn.addEventListener("click", shareFile);

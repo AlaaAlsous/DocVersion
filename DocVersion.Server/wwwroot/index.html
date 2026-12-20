@@ -27,9 +27,30 @@
           <span id="userAvatar"></span>
           <span id="userName"></span>
         </div>
+        <button
+          id="changePasswordBtn"
+          type="button"
+          aria-label="Change password"
+          title="Change password"
+        >
+          <svg
+            class="session-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="7.5" cy="15.5" r="5.5" />
+            <path d="M21 2l-9.6 9.6" />
+            <path d="M15.5 7.5l3 3L22 7l-3-3" />
+          </svg>
+          <span class="session-text">Password</span>
+        </button>
         <button id="logoutBtn" type="button">
           <svg
-            class="logout-icon"
+            class="session-icon"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -41,7 +62,7 @@
             <polyline points="16 17 21 12 16 7" />
             <line x1="21" y1="12" x2="9" y2="12" />
           </svg>
-          <span class="logout-text">Log Out</span>
+          <span class="session-text">Log Out</span>
         </button>
       </div>
     </div>
@@ -214,6 +235,34 @@ Select a file to preview its content.</pre
         <p id="modalError" class="hidden"></p>
         <button id="modalSubmit">Log In</button>
         <button id="modalModeToggle" type="button">Create Account</button>
+      </div>
+    </div>
+    <div id="passwordModal">
+      <div>
+        <h2>Change Password</h2>
+        <form id="passwordForm">
+          <input
+            id="currentPassword"
+            type="password"
+            placeholder="Current password"
+            autocomplete="current-password"
+          />
+          <input
+            id="newPassword"
+            type="password"
+            placeholder="New password"
+            autocomplete="new-password"
+          />
+          <input
+            id="repeatPassword"
+            type="password"
+            placeholder="Repeat new password"
+            autocomplete="new-password"
+          />
+          <p id="passwordError" class="hidden"></p>
+          <button id="passwordSubmit" type="submit">Change Password</button>
+          <button id="passwordCancel" type="button">Cancel</button>
+        </form>
       </div>
     </div>
     <div id="spinner-overlay" style="display: none">

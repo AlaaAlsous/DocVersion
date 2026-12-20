@@ -7,6 +7,7 @@ import {
 } from "./preview";
 import { startSignalR } from "./signalr";
 import { getFiles } from "./files";
+import { closePasswordModal } from "./password";
 
 type RefreshResult =
   | { status: "ok"; token: string }
@@ -74,7 +75,7 @@ function getTokenFromResponse(data: any): string | null {
   return data?.token ?? data?.Token ?? null;
 }
 
-function storeTokens(accessToken: string) {
+export function storeTokens(accessToken: string) {
   localStorage.setItem("jwt", accessToken);
 }
 
@@ -398,6 +399,8 @@ export async function logout() {
   dom.fileList.innerHTML = "";
 
   dom.logoutBtn.style.display = "none";
+  dom.changePasswordBtn.style.display = "none";
+  closePasswordModal();
   setCurrentUser("");
 
   setAuthMode("login");

@@ -234,7 +234,8 @@ body,
   min-width: 0;
 }
 
-#logoutBtn {
+#logoutBtn,
+#changePasswordBtn {
   display: none;
   align-items: center;
   gap: 0.35rem;
@@ -252,7 +253,7 @@ body,
     border-color 0.18s ease,
     color 0.18s ease;
 
-  .logout-icon {
+  .session-icon {
     width: 14px;
     height: 14px;
     flex-shrink: 0;
@@ -263,6 +264,12 @@ body,
     border-color: color-mix(in srgb, var(--gh-danger) 30%, var(--gh-border));
     color: var(--gh-danger);
   }
+}
+
+#changePasswordBtn:hover {
+  background: color-mix(in srgb, var(--gh-accent) 6%, var(--gh-canvas));
+  border-color: color-mix(in srgb, var(--gh-accent) 30%, var(--gh-border));
+  color: var(--gh-accent);
 }
 
 #workspaceLayout {
@@ -1687,7 +1694,8 @@ audio.file-preview-media {
   }
 }
 
-#loginModal {
+#loginModal,
+#passwordModal {
   display: none;
   position: fixed;
   inset: 0;
@@ -1753,7 +1761,8 @@ audio.file-preview-media {
 }
 
 #modalUserName,
-#modalPassword {
+#modalPassword,
+#passwordModal input {
   width: 100%;
   margin-bottom: 0.8rem;
   padding: 0.78rem 0.85rem;
@@ -1774,7 +1783,8 @@ audio.file-preview-media {
   }
 }
 
-#modalSubmit {
+#modalSubmit,
+#passwordSubmit {
   width: 100%;
   margin-top: 0.2rem;
   padding: 0.72rem 1.2rem;
@@ -1801,7 +1811,8 @@ audio.file-preview-media {
   }
 }
 
-#modalModeToggle {
+#modalModeToggle,
+#passwordCancel {
   width: 100%;
   margin-top: 0.55rem;
   padding: 0.62rem 1rem;
@@ -1822,7 +1833,8 @@ audio.file-preview-media {
   }
 }
 
-#modalError {
+#modalError,
+#passwordError {
   display: block;
   min-height: 1.15rem;
   margin: 0.05rem 0 0.65rem;
@@ -1836,7 +1848,8 @@ audio.file-preview-media {
     visibility 0.16s ease;
 }
 
-#modalError.hidden {
+#modalError.hidden,
+#passwordError.hidden {
   opacity: 0;
   visibility: hidden;
 }
@@ -2021,8 +2034,8 @@ audio.file-preview-media {
     }
   }
 
-  #logoutBtn {
-    .logout-text {
+  #sessionControls {
+    .session-text {
       display: none;
     }
   }

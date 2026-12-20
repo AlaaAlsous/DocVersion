@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
@@ -15,6 +16,9 @@ namespace DocVersion.Server.Controllers;
 [EnableRateLimiting(AuthSetup.LoginPolicy)]
 public class LoginController : ControllerBase
 {
+    private const int MaxEmailLength = 254;
+    private const int MinPasswordLength = 8;
+
     private readonly AppDbContext _db;
     private readonly IPasswordHasher<UserAccount> _passwordHasher;
     private readonly JwtService _jwtService;
@@ -52,11 +56,11 @@ public class LoginController : ControllerBase
     public async Task<IActionResult> Register([FromBody] AuthRequest request)
     {
         var email = NormalizeEmail(request.Email);
-        if (email is null)
+        if (email is null || email.Length > MaxEmailLength)
             return BadRequest(new { message = "Email must be a valid email address." });
 
-        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
-            return BadRequest(new { message = "Password must be at least 8 characters." });
+        if (!IsValidNewPassword(request.Password))
+            return BadRequest(new { message = $"Password must be at least {MinPasswordLength} characters." });
 
         var exists = await _db.UserAccounts.AnyAsync(x => x.Email == email);
         if (exists)
@@ -84,6 +88,28 @@ public class LoginController : ControllerBase
 
             return Conflict(new { message = "User already exists." });
         }
+
+        return Ok(CreateAuthResponse(user));
+    }
+
+    [HttpPost("password")]
+    [Authorize]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
+    {
+        var user = await FindUserByEmailAsync(User.FindFirstValue(ClaimTypes.Email));
+        if (user is null)
+            return Unauthorized();
+
+        var verifyResult = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword);
+        if (verifyResult == PasswordVerificationResult.Failed)
+            return BadRequest(new { message = "The current password is wrong." });
+
+        if (!IsValidNewPassword(request.NewPassword))
+            return BadRequest(new { message = $"Password must be at least {MinPasswordLength} characters." });
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
+        user.RefreshTokenVersion += 1;
+        await _db.SaveChangesAsync();
 
         return Ok(CreateAuthResponse(user));
     }
@@ -170,6 +196,9 @@ public class LoginController : ControllerBase
         });
     }
 
+    private static bool IsValidNewPassword(string password) =>
+        !string.IsNullOrWhiteSpace(password) && password.Length >= MinPasswordLength;
+
     private static string? NormalizeEmail(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -191,4 +220,5 @@ public class LoginController : ControllerBase
     }
 
     public record AuthRequest(string Email, string Password);
+    public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 }
