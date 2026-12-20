@@ -124,6 +124,7 @@ Systemet använder följande Azure-tjänster:
 - Brödsmulestig (explorer path) visar aktuell mapp
 - Långa filnamn trunkeras med `…` — knapprader hålls på en rad
 - Active state-markering med blå vänsterkant
+- Explorer tar minst 40 % av höjden, historik högst 35 % och metadata högst 25 %. Det som inte används går till Explorer
 
 ### Fil- och mapphantering
 
@@ -131,10 +132,12 @@ Systemet använder följande Azure-tjänster:
 - Skapa ny mapp
 - Ladda upp fil
 - Ladda upp mapp (inkl. undermappar)
+- Uppladdning visar förlopp i procent
 - Ladda ner enskild fil
 - Ladda ner mapp som ZIP
 - Byta namn på fil eller mapp
 - Ta bort fil eller mapp (flyttas till papperskorgen)
+- Filer och mappar öppnas med tangentbordet: Tab eller piltangenter för att välja, Enter eller mellanslag för att öppna
 - Namn som inte fungerar i Windows nekas, till exempel med `:` eller `?`, så att alla filer går att synka
 
 ### Papperskorg (Recycle Bin)
@@ -143,7 +146,7 @@ Systemet använder följande Azure-tjänster:
 - Lista alla borttagna filer/mappar med storlek, datum och dagar kvar
 - **Återställ** enstaka fil/mapp till ursprunglig plats
 - **Radera permanent** enstaka fil/mapp med bekräftelsedialog
-- **Töm papperskorgen** — knapp i panelens footer, med Yes/No-bekräftelse
+- **Töm papperskorgen** — knapp i panelens footer, med bekräftelsedialog
 - Automatisk tömning av objekt äldre än 30 dagar (bakgrundstjänst)
 - Realtidsuppdatering: bin-listan refreshas direkt när något raderas från explorern
 - Empty Bin-knappen döljs automatiskt när korgen är tom
@@ -152,7 +155,7 @@ Systemet använder följande Azure-tjänster:
 
 - Skapa ny version automatiskt när filinnehåll ändras (SHA-256 jämförelse)
 - Lista alla versioner med nummer och tidpunkt
-- Öppna specifik historikversion för preview
+- Bläddra mellan versioner med **Older** och **Newer**
 - Navigera historik med tangentbord (`Ctrl+Z` för äldre, `Ctrl+Y` för nyare)
 - Återställ vald version (blir nuvarande)
 
@@ -166,6 +169,7 @@ Systemet använder följande Azure-tjänster:
 - Word (.docx)-visning
 - Excel (.xlsx)-visning med tabellformat
 - Binary fallback-meddelande för ej previewbara filtyper
+- Filer som inte går att förhandsgranska, och filer över 100 MB (20 MB för text), laddas inte ner för preview
 
 ### Metadata-panel
 
