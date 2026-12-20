@@ -179,8 +179,8 @@ export async function editFile() {
     dom.shareBtn.style.display = "none";
     dom.stopSharingBtn.style.display = "none";
     dom.editBtn.style.display = "none";
-    dom.saveBtn.style.display = "inline-block";
-    dom.cancelBtn.style.display = "inline-block";
+    dom.saveBtn.style.display = "inline-flex";
+    dom.cancelBtn.style.display = "inline-flex";
   } finally {
     hideSpinner();
   }
@@ -244,14 +244,14 @@ export function resetPreviewSurface(): void {
 }
 
 export function updateEditorActions() {
-  dom.editBtn.style.display = "inline-block";
+  dom.editBtn.style.display = "inline-flex";
   dom.editBtn.style.visibility = state.currentFileIsEditable
     ? "visible"
     : "hidden";
-  dom.shareBtn.style.display = state.currentFilePath ? "inline-block" : "none";
+  dom.shareBtn.style.display = state.currentFilePath ? "inline-flex" : "none";
   dom.stopSharingBtn.style.display =
     state.currentFilePath && state.currentFileIsShared
-      ? "inline-block"
+      ? "inline-flex"
       : "none";
   dom.saveBtn.style.display = "none";
   dom.cancelBtn.style.display = "none";
