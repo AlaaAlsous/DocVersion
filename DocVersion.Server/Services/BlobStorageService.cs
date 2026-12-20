@@ -59,7 +59,13 @@ namespace DocVersion.Server.Services
 
             path = path.Replace("\\", "/").TrimStart('/');
 
-            return $"{username}/{path}";
+            var blobName = $"{username}/{path}";
+
+            // Uri resolves dot segments, which would reach another user's files.
+            if (blobName.Split('/').Any(segment => segment is "." or ".."))
+                throw FilePathException.Invalid();
+
+            return blobName;
         }
 
 
@@ -92,6 +98,16 @@ namespace DocVersion.Server.Services
             var blob = _container.GetBlobClient(blobName);
             var exists = await blob.ExistsAsync(ct);
             return exists.Value;
+        }
+
+        public async Task<bool> FolderExistsAsync(string username, string folder, CancellationToken ct = default)
+        {
+            var prefix = NormalizeBlobName(username, folder).TrimEnd('/') + "/";
+
+            await foreach (var _ in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, ct))
+                return true;
+
+            return false;
         }
 
         public async Task DeleteAsync(string username, string path, CancellationToken ct = default)

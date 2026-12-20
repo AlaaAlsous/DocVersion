@@ -13,6 +13,7 @@ namespace DocVersion.Server.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
+[FilePathExceptionFilter]
 public class FilesController : ControllerBase
 {
     private static readonly JsonSerializerOptions FileTreeJsonOptions = new(JsonSerializerDefaults.Web) { MaxDepth = 1024 };
@@ -321,6 +322,10 @@ public class FilesController : ControllerBase
 
             return NoContent();
         }
+        catch (FilePathException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return StatusCode(500, new { Message = "Error deleting file/folder", Details = ex.Message });
@@ -434,7 +439,7 @@ public class FilesController : ControllerBase
 
         var restored = await _fileService.RestoreFromBinAsync(username, binItemId);
         if (!restored)
-            return Conflict(new { Message = "Could not restore. A file with the same name already exists. Rename or delete it first." });
+            return Conflict(new { Message = "Could not restore. A file or folder with the same name already exists. Rename or delete it first." });
 
         return Ok(new { Message = "Item restored from bin" });
     }

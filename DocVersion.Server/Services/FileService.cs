@@ -58,6 +58,24 @@ public class FileService
         return path.Replace("\\", "/").TrimStart('/');
     }
 
+    private async Task<bool> IsNameTakenAsync(string username, string path, bool isFile, CancellationToken cts = default)
+    {
+        path = path.TrimEnd('/');
+
+        if (isFile
+            ? await _blob.FolderExistsAsync(username, path, cts)
+            : await _blob.ExistsAsync(username, path, cts))
+            return true;
+
+        for (var slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1))
+        {
+            if (await _blob.ExistsAsync(username, path[..slash], cts))
+                return true;
+        }
+
+        return false;
+    }
+
     private static string StripUserPrefix(string username, string storagePath)
     {
         var prefix = $"{username}/";
@@ -303,7 +321,8 @@ public class FileService
         if (ShouldIgnoreFile(filename))
             return false;
 
-        if (await _blob.ExistsAsync(username, filename, cts))
+        if (await _blob.ExistsAsync(username, filename, cts) ||
+            await IsNameTakenAsync(username, filename, isFile: true, cts))
             return false;
 
         await _blob.UploadAsync(username, filename, content, cts);
@@ -324,6 +343,9 @@ public class FileService
         {
             if (await _blob.ExistsAsync(username, placeholder))
                 return false;
+
+            if (await IsNameTakenAsync(username, foldername, isFile: false))
+                throw FilePathException.NameTaken();
 
             using var ms = new MemoryStream(Array.Empty<byte>());
             await _blob.UploadAsync(username, placeholder, ms);
@@ -349,6 +371,10 @@ public class FileService
                 oldHash = ComputeSha256Hash(oldStream);
                 await oldStream.DisposeAsync();
             }
+        }
+        else if (await IsNameTakenAsync(username, filename, isFile: true, cts))
+        {
+            throw FilePathException.NameTaken();
         }
 
         using (var ms = new MemoryStream())
@@ -499,7 +525,8 @@ public class FileService
         if (!await _blob.ExistsAsync(username, oldFilename))
             return false;
 
-        if (await _blob.ExistsAsync(username, newFilename))
+        if (await _blob.ExistsAsync(username, newFilename) ||
+            await IsNameTakenAsync(username, newFilename, isFile: true))
             return false;
 
         var histories = await _dbContext.FileHistories
@@ -527,8 +554,8 @@ public class FileService
         if (allBlobs.Count == 0)
             return false;
 
-        if (await _blob.ExistsAsync(username, newFoldername) ||
-            (await _blob.ListAllFilesRecursiveAsync(username, newFoldername)).Count > 0)
+        if (await _blob.FolderExistsAsync(username, newFoldername) ||
+            await IsNameTakenAsync(username, newFoldername, isFile: false))
             return false;
 
         var moves = allBlobs
@@ -690,6 +717,9 @@ public class FileService
         var duplicatePlaceholders = new List<string>();
         var prefix = binItem.StoragePath.TrimEnd('/') + "/";
 
+        if (await IsNameTakenAsync(username, binItem.OriginalPath, binItem.IsFile))
+            return false;
+
         if (binItem.IsFile)
         {
             if (await _blob.ExistsAsync(username, binItem.OriginalPath))
@@ -700,11 +730,16 @@ public class FileService
         else
         {
             var allInBin = await _blob.ListAllFilesRecursiveAsync(username, binItem.StoragePath.TrimEnd('/'));
+            var folderExists = await _blob.FolderExistsAsync(username, binItem.OriginalPath);
 
             foreach (var fullName in allInBin)
             {
                 var relative = fullName.Substring($"{username}/".Length);
                 var originalRelative = relative.Substring(prefix.Length);
+
+                if (folderExists && !ShouldIgnoreFile(originalRelative) &&
+                    await IsNameTakenAsync(username, originalRelative, isFile: true))
+                    return false;
 
                 if (!await _blob.ExistsAsync(username, originalRelative))
                     moves.Add((relative, originalRelative));
