@@ -4,6 +4,24 @@ namespace DocVersion.Core.Helpers;
 
 public static class FileHelper
 {
+    private const string FORBIDDEN_CHARACTERS = "<>:\"|?*\\";
+
+    private static readonly HashSet<string> reservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    /// <summary>Returns the first file or folder name in the path that Windows cannot store, or null.</summary>
+    public static string? FindForbiddenName(string path) => path.Split('/').FirstOrDefault(IsForbiddenName);
+
+    private static bool IsForbiddenName(string name) =>
+        name.Length > 0 &&
+        (name[^1] is '.' or ' ' ||
+         name.Any(character => character < ' ' || FORBIDDEN_CHARACTERS.Contains(character)) ||
+         reservedNames.Contains(name.Split('.')[0].TrimEnd()));
+
     public static Dictionary<string, FileMetadata> GetFolderContent(string folderPath)
     {
         var result = new Dictionary<string, FileMetadata>();

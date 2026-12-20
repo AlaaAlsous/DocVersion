@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.StaticFiles;
+using DocVersion.Core.Helpers;
 using DocVersion.Core.Models;
 using DocVersion.Server.Models;
 using DocVersion.Server.Data;
@@ -71,6 +72,14 @@ public class FileService
     {
         if (path.Length > MaxPathLength)
             throw FilePathException.TooLong();
+    }
+
+    private static void EnsureValidNewPath(string path)
+    {
+        EnsurePathLength(path);
+
+        if (FileHelper.FindForbiddenName(path) is { } name)
+            throw FilePathException.ForbiddenName(name);
     }
 
     private async Task<bool> IsNameTakenAsync(string username, string path, bool isFile, CancellationToken cts = default)
@@ -356,7 +365,7 @@ public class FileService
         if (ShouldIgnoreFile(filename))
             return false;
 
-        EnsurePathLength(filename);
+        EnsureValidNewPath(filename);
 
         if (await _blob.ExistsAsync(username, filename, cts) ||
             await IsNameTakenAsync(username, filename, isFile: true, cts))
@@ -377,7 +386,7 @@ public class FileService
         if (ShouldIgnoreFolder(foldername))
             return Task.FromResult(false);
 
-        EnsurePathLength(foldername);
+        EnsureValidNewPath(foldername);
 
         var placeholder = foldername.TrimEnd('/') + "/__folder_placeholder";
 
@@ -412,7 +421,7 @@ public class FileService
         }
         else
         {
-            EnsurePathLength(filename);
+            EnsureValidNewPath(filename);
 
             if (await IsNameTakenAsync(username, filename, isFile: true, cts))
                 throw FilePathException.NameTaken();
@@ -571,7 +580,7 @@ public class FileService
     {
         oldFilename = NormalizePath(oldFilename);
         newFilename = NormalizePath(newFilename);
-        EnsurePathLength(newFilename);
+        EnsureValidNewPath(newFilename);
 
         if (!await _blob.ExistsAsync(username, oldFilename))
             return false;
@@ -602,7 +611,7 @@ public class FileService
         if (oldFoldername.Length == 0 || newFoldername.Length == 0)
             return false;
 
-        EnsurePathLength(newFoldername);
+        EnsureValidNewPath(newFoldername);
 
         var allBlobs = await _blob.ListAllFilesRecursiveAsync(username, oldFoldername);
         if (allBlobs.Count == 0)

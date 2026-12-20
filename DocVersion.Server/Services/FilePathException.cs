@@ -21,6 +21,10 @@ public class FilePathException : Exception
     public static FilePathException TooLong() =>
         new("The name or path is too long.", StatusCodes.Status414UriTooLong);
 
+    public static FilePathException ForbiddenName(string name) =>
+        new($"\"{name}\" does not work on Windows. Avoid < > : \" | ? * and a dot or space at the end.",
+            StatusCodes.Status422UnprocessableEntity);
+
     public static FilePathException StorageFull(long maxMegabytes) =>
         new($"Your storage is full ({maxMegabytes} MB). Delete files and empty the recycle bin to free space.",
             StatusCodes.Status507InsufficientStorage);
