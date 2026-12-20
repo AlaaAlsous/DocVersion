@@ -210,7 +210,8 @@ export function renderFileList() {
         if (e.key === "Enter") {
           input.blur();
         } else if (e.key === "Escape") {
-          restoreLabelText();
+          input.value = "";
+          input.blur();
         }
       });
       function restoreLabelText() {
