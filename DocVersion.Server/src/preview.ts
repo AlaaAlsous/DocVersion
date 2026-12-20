@@ -1,5 +1,5 @@
 import { dom, state } from "./state";
-import { getResponseContentType, isTextContentType } from "./utils";
+import { formatBytes, getResponseContentType, isTextContentType } from "./utils";
 import { showSpinner, hideSpinner } from "./index";
 import { loadFile } from "./files";
 import { decodeText } from "./encoding";
@@ -551,6 +551,44 @@ export function showPdfPreview(blob: Blob) {
   updateEditorActions();
 }
 
+const MAX_TEXT_PREVIEW_BYTES = 20 * 1024 * 1024;
+const MAX_PREVIEW_BYTES = 100 * 1024 * 1024;
+
+const WORD_TYPES = [
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+];
+
+const EXCEL_TYPES = [
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+];
+
+function canPreview(contentType: string) {
+  return (
+    contentType.startsWith("image/") ||
+    contentType.startsWith("video/") ||
+    contentType.startsWith("audio/") ||
+    contentType === "application/pdf" ||
+    WORD_TYPES.includes(contentType) ||
+    EXCEL_TYPES.includes(contentType) ||
+    isTextContentType(contentType)
+  );
+}
+
+function getResponseSize(response: Response) {
+  const size = response.headers.get("Content-Length") ?? response.headers.get("X-Bytes");
+  return size === null ? NaN : Number(size);
+}
+
+function showPreviewHeader(response: Response, filePath: string, contextLabel: string) {
+  state.currentFilePath = filePath;
+  if (response.headers.has("X-Shared")) {
+    state.currentFileIsShared = response.headers.get("X-Shared") === "true";
+  }
+  setFileContentHeader(filePath, contextLabel);
+}
+
 export async function renderFilePreview(
   response: Response,
   filePath: string,
@@ -558,6 +596,24 @@ export async function renderFilePreview(
   request: number,
 ) {
   const contentType = getResponseContentType(response);
+  const size = getResponseSize(response);
+  const maxBytes = isTextContentType(contentType) ? MAX_TEXT_PREVIEW_BYTES : MAX_PREVIEW_BYTES;
+
+  if (!canPreview(contentType) || size > maxBytes) {
+    void response.body?.cancel().catch(() => {});
+    if (request !== state.previewRequest || state.isEditMode) return;
+
+    showPreviewHeader(response, filePath, contextLabel);
+    showBinaryPreviewMessage(
+      size > maxBytes
+        ? `This file is too large to preview (${formatBytes(size)}). Use Download instead.`
+        : contentType
+          ? `Preview is not available for this file type (${contentType}). Use Download instead.`
+          : "Preview is not available for this file type. Use Download instead.",
+    );
+    return;
+  }
+
   const blob = await response.blob();
   const decoded = isTextContentType(contentType)
     ? decodeText(new Uint8Array(await blob.arrayBuffer()))
@@ -565,11 +621,7 @@ export async function renderFilePreview(
 
   if (request !== state.previewRequest || state.isEditMode) return;
 
-  state.currentFilePath = filePath;
-  if (response.headers.has("X-Shared")) {
-    state.currentFileIsShared = response.headers.get("X-Shared") === "true";
-  }
-  setFileContentHeader(filePath, contextLabel);
+  showPreviewHeader(response, filePath, contextLabel);
 
   if (contentType.startsWith("image/")) {
     showMediaPreview(blob, "img");
@@ -591,20 +643,12 @@ export async function renderFilePreview(
     return;
   }
 
-  const wordTypes = [
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/msword",
-  ];
-  if ((wordTypes as string[]).includes(contentType)) {
+  if (WORD_TYPES.includes(contentType)) {
     await showWordPreview(blob);
     return;
   }
 
-  const excelTypes = [
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.ms-excel",
-  ];
-  if (excelTypes.includes(contentType)) {
+  if (EXCEL_TYPES.includes(contentType)) {
     await showExcelPreview(blob);
     return;
   }
