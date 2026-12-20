@@ -3,8 +3,8 @@ import {
   clearErrorMessage,
   showErrorMessage,
   showSuccessMessage,
-  showConfirmationPrompt,
 } from "./messages";
+import { confirmAction } from "./confirm";
 import { fetchWithAuth, handleUnauthorizedResponse } from "./auth";
 import { getFiles } from "./files";
 import { showSpinner, hideSpinner } from "./index";
@@ -119,14 +119,15 @@ function displayBinItems(items: BinItemData[]) {
     deleteBtn.className = "bin-delete-btn icon-btn";
     deleteBtn.setAttribute("aria-label", "Delete permanently");
     deleteBtn.title = "Permanently delete";
-    deleteBtn.addEventListener("click", (e) => {
+    deleteBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      showConfirmationPrompt(
-        `Permanently delete "${item.originalPath}"? This cannot be undone.`,
-        async () => {
-          await permanentlyDeleteBinItem(item.id);
-        },
-      );
+      const confirmed = await confirmAction({
+        title: "Delete forever?",
+        message: `"${item.originalPath}" is deleted for good. This cannot be undone.`,
+        confirmText: "Delete Forever",
+        danger: true,
+      });
+      if (confirmed) await permanentlyDeleteBinItem(item.id);
     });
 
     actions.append(restoreBtn, deleteBtn);
@@ -212,13 +213,14 @@ function showEmptyBinButton() {
   btn.id = "emptyBinBtn";
   btn.className = "bin-empty-btn";
   btn.textContent = "Empty Bin";
-  btn.addEventListener("click", () => {
-    showConfirmationPrompt(
-      "Empty the entire bin? This cannot be undone.",
-      async () => {
-        await emptyBin();
-      },
-    );
+  btn.addEventListener("click", async () => {
+    const confirmed = await confirmAction({
+      title: "Empty the bin?",
+      message: "Everything in the recycle bin is deleted for good. This cannot be undone.",
+      confirmText: "Empty Bin",
+      danger: true,
+    });
+    if (confirmed) await emptyBin();
   });
 
   footer.appendChild(btn);

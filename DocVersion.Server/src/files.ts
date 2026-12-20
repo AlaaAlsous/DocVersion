@@ -22,6 +22,7 @@ import { closeFileHistory, getFilesHistory } from "./history";
 import { displayFiles } from "./display";
 import { encodeText } from "./encoding";
 import { showSpinner, hideSpinner } from "./index";
+import { confirmAction } from "./confirm";
 
 export function warnAboutUnsavedEdit(): boolean {
   if (state.isEditMode) {
@@ -589,39 +590,20 @@ export async function showItemMetadata(itemName: string) {
   }
 }
 
-export function showDeleteConfirmation(itemName: string, itemPath: string) {
-  clearErrorMessage();
-  dom.errorMessage.classList.remove("hidden");
-  dom.errorMessage.textContent = "";
-  dom.errorMessage.style.color = "#b38600";
-  dom.errorMessage.style.backgroundColor = "#fef3ba44";
-  dom.errorMessage.style.borderColor = "#b38600";
-
-  const question = document.createElement("span");
-  question.textContent = `Delete \"${itemName}\"?`;
-  dom.errorMessage.appendChild(question);
-
-  const actions = document.createElement("div");
-  actions.className = "confirm-actions";
-
-  const yesBtn = document.createElement("button");
-  yesBtn.type = "button";
-  yesBtn.className = "confirm-yes-btn";
-  yesBtn.textContent = "Yes";
-  yesBtn.addEventListener("click", async () => {
-    await deleteItem(itemPath);
+export async function showDeleteConfirmation(
+  itemName: string,
+  itemPath: string,
+  isFile = true,
+) {
+  const confirmed = await confirmAction({
+    title: isFile ? "Delete file?" : "Delete folder?",
+    message: isFile
+      ? `"${itemName}" moves to the recycle bin. You can restore it there for 30 days.`
+      : `"${itemName}" and everything in it move to the recycle bin. You can restore them there for 30 days.`,
+    confirmText: "Delete",
+    danger: true,
   });
-
-  const noBtn = document.createElement("button");
-  noBtn.type = "button";
-  noBtn.className = "confirm-no-btn";
-  noBtn.textContent = "No";
-  noBtn.addEventListener("click", () => {
-    clearErrorMessage();
-  });
-
-  actions.append(yesBtn, noBtn);
-  dom.errorMessage.appendChild(actions);
+  if (confirmed) await deleteItem(itemPath);
 }
 
 export function showMetadata(

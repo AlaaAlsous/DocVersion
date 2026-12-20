@@ -61,6 +61,7 @@ import {
   displayFileHistory,
 } from "./history";
 import { setupUserMenu } from "./menu";
+import { confirmAction, setupConfirmModal } from "./confirm";
 import {
   openPasswordResetLink,
   closePasswordModal,
@@ -78,6 +79,7 @@ dom.forgotPasswordBtn.addEventListener("click", () => setAuthMode("forgot"));
 window.addEventListener("hashchange", openPasswordResetLink);
 dom.logoutBtn.addEventListener("click", logout);
 setupUserMenu();
+setupConfirmModal();
 dom.passwordCancel.addEventListener("click", closePasswordModal);
 dom.passwordForm.addEventListener("submit", (event: SubmitEvent) => {
   event.preventDefault();
@@ -220,6 +222,7 @@ export async function shareFile() {
       state.currentFileIsShared = true;
       updateEditorActions();
     }
+    hideSpinner();
 
     if (navigator.share) {
       try {
@@ -228,19 +231,14 @@ export async function shareFile() {
           text: "Shared file",
           url,
         });
-        hideSpinner();
         return;
       } catch (err: any) {
-        if (err.name === "AbortError") {
-          hideSpinner();
-          return;
-        }
+        if (err.name === "AbortError") return;
       }
     }
 
     await navigator.clipboard.writeText(url);
     showSuccessMessage("Share link copied. It works for 30 days");
-    hideSpinner();
 
   } catch (error) {
     hideSpinner();
@@ -251,6 +249,14 @@ export async function shareFile() {
 export async function stopSharing() {
   const filePath = state.currentFilePath;
   if (!filePath) return;
+
+  const confirmed = await confirmAction({
+    title: "Stop sharing?",
+    message: "All links to this file stop working at once. You can share it again to get a new link.",
+    confirmText: "Stop Sharing",
+    danger: true,
+  });
+  if (!confirmed || filePath !== state.currentFilePath) return;
 
   showSpinner();
   try {

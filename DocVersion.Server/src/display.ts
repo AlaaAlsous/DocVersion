@@ -142,7 +142,7 @@ export function renderFileList() {
     delBtn.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      showDeleteConfirmation(name, itemPath);
+      void showDeleteConfirmation(name, itemPath, metadata.file);
     });
 
     downloadBtn.textContent = "";

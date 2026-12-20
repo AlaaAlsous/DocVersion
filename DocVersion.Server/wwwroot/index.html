@@ -353,6 +353,22 @@ Select a file to preview its content.</pre
         </div>
       </div>
     </div>
+    <div
+      id="confirmModal"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirmTitle"
+      aria-describedby="confirmMessage"
+    >
+      <div>
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmMessage"></p>
+        <div class="confirm-modal-actions">
+          <button id="confirmCancel" type="button">Cancel</button>
+          <button id="confirmOk" type="button"></button>
+        </div>
+      </div>
+    </div>
     <div id="spinner-overlay" style="display: none">
       <div class="loading-wave">
         <div class="loading-bar"></div>
