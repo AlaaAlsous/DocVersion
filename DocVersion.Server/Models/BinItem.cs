@@ -1,5 +1,9 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace DocVersion.Server.Models;
 
+[Index(nameof(Username))]
+[Index(nameof(ExpiresAt))]
 public class BinItem
 {
     public long Id { get; set; }

@@ -969,6 +969,14 @@ public class FileService
             .FirstOrDefaultAsync(s => s.Token == token && s.CreatedAt > oldestValid);
     }
 
+    public async Task RemoveExpiredShareLinksAsync()
+    {
+        var oldestValid = DateTime.UtcNow.AddDays(-ShareLinkDays);
+        await _dbContext.ShareLinks
+            .Where(s => s.CreatedAt <= oldestValid)
+            .ExecuteDeleteAsync();
+    }
+
     public async Task<bool> IsSharedAsync(string username, string filePath)
     {
         var oldestValid = DateTime.UtcNow.AddDays(-ShareLinkDays);

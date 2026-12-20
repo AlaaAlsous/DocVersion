@@ -35,6 +35,17 @@ public class BinCleanupService : IHostedService, IDisposable
         {
             _logger.LogError(ex, "Bin cleanup failed");
         }
+
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var fileService = scope.ServiceProvider.GetRequiredService<FileService>();
+            await fileService.RemoveExpiredShareLinksAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Share link cleanup failed");
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
