@@ -242,21 +242,18 @@ export function updateEditorActions() {
   dom.cancelBtn.style.display = "none";
 }
 
-export function setFileContentHeader(fileName = "", contextLabel = "") {
+export function setFileContentHeader(filePath = "", contextLabel = "") {
   dom.fileContentTitle.textContent = "File Content";
 
-  if (!fileName) {
+  if (!filePath) {
     dom.fileContentPath.textContent = "";
     dom.fileContentPath.style.display = "none";
     return;
   }
 
-  const fullPath = state.currentPath
-    ? `${state.currentPath}/${fileName}`
-    : fileName;
   dom.fileContentPath.textContent = contextLabel
-    ? `${fullPath} (${contextLabel})`
-    : fullPath;
+    ? `${filePath} (${contextLabel})`
+    : filePath;
   dom.fileContentPath.style.display = "inline-block";
 }
 
@@ -363,6 +360,7 @@ export function showMediaPreview(blob: Blob, tagName: string) {
 }
 
 export async function showWordPreview(blob: Blob) {
+  const request = state.previewRequest;
   resetPreviewSurface();
 
   dom.fileContentBody.classList.add("word-preview");
@@ -376,11 +374,13 @@ export async function showWordPreview(blob: Blob) {
   try {
     const arrayBuffer = await blob.arrayBuffer();
     const result = await (window as any).mammoth.convertToHtml({ arrayBuffer });
+    if (request !== state.previewRequest) return;
     const container = document.createElement("div");
     container.className = "word-preview-content";
     container.innerHTML = sanitizePreviewHtml(result.value);
     dom.fileContentBody.appendChild(container);
   } catch {
+    if (request !== state.previewRequest) return;
     dom.fileContentBody.classList.remove("word-preview");
     dom.fileContentBody.classList.add("binary-preview");
     dom.fileContentBody.textContent =
@@ -389,6 +389,7 @@ export async function showWordPreview(blob: Blob) {
 }
 
 export async function showExcelPreview(blob: Blob) {
+  const request = state.previewRequest;
   resetPreviewSurface();
 
   dom.fileContentBody.classList.add("excel-preview");
@@ -401,6 +402,7 @@ export async function showExcelPreview(blob: Blob) {
 
   try {
     const arrayBuffer = await blob.arrayBuffer();
+    if (request !== state.previewRequest) return;
     const workbook = XLSX.read(arrayBuffer, { type: "array" });
 
     const container = document.createElement("div");
@@ -429,6 +431,7 @@ export async function showExcelPreview(blob: Blob) {
 
     dom.fileContentBody.appendChild(container);
   } catch (err) {
+    if (request !== state.previewRequest) return;
     console.error("Excel preview error:", err);
     dom.fileContentBody.classList.remove("excel-preview");
     dom.fileContentBody.classList.add("binary-preview");
@@ -459,34 +462,35 @@ export function showPdfPreview(blob: Blob) {
 
 export async function renderFilePreview(
   response: Response,
-  fileName: string,
-  contextLabel = "",
+  filePath: string,
+  contextLabel: string,
+  request: number,
 ) {
-  state.currentFileName = fileName;
-  setFileContentHeader(fileName, contextLabel);
-
   const contentType = getResponseContentType(response);
+  const blob = await response.blob();
+  const text = isTextContentType(contentType) ? await blob.text() : "";
+
+  if (request !== state.previewRequest || state.isEditMode) return;
+
+  state.currentFilePath = filePath;
+  setFileContentHeader(filePath, contextLabel);
 
   if (contentType.startsWith("image/")) {
-    const blob = await response.blob();
     showMediaPreview(blob, "img");
     return;
   }
 
   if (contentType.startsWith("video/")) {
-    const blob = await response.blob();
     showMediaPreview(blob, "video");
     return;
   }
 
   if (contentType.startsWith("audio/")) {
-    const blob = await response.blob();
     showMediaPreview(blob, "audio");
     return;
   }
 
   if (contentType === "application/pdf") {
-    const blob = await response.blob();
     showPdfPreview(blob);
     return;
   }
@@ -496,7 +500,6 @@ export async function renderFilePreview(
     "application/msword",
   ];
   if ((wordTypes as string[]).includes(contentType)) {
-    const blob = await response.blob();
     await showWordPreview(blob);
     return;
   }
@@ -506,13 +509,11 @@ export async function renderFilePreview(
     "application/vnd.ms-excel",
   ];
   if (excelTypes.includes(contentType)) {
-    const blob = await response.blob();
     await showExcelPreview(blob);
     return;
   }
 
   if (isTextContentType(contentType)) {
-    const text = await response.text();
     showTextPreview(text);
     return;
   }

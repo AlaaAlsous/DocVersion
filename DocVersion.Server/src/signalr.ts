@@ -51,7 +51,7 @@ export async function startSignalR() {
 
     const fileName = getFileNameFromPath(path);
     const isInCurrentFolder = getParentPath(path) === state.currentPath;
-    const isOpenFile = isInCurrentFolder && fileName === state.currentFileName;
+    const isOpenFile = path === state.currentFilePath;
 
     switch (type) {
       case 0:
@@ -70,9 +70,9 @@ export async function startSignalR() {
             refreshes.push(getFilesHistory(state.activeHistoryFileName));
           }
 
-          if (isOpenFile && !state.isEditMode) {
+          if (isOpenFile && isInCurrentFolder && !state.isEditMode) {
             void showFileContent(state.currentFileName);
-          } else if (isOpenFile && !state.isSaving) {
+          } else if (isOpenFile && state.isEditMode && !state.isSaving) {
             void warnWhileEditing(
               refreshes,
               "This file was changed elsewhere. Your unsaved text is kept.",

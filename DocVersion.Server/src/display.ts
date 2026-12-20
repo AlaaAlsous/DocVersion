@@ -11,6 +11,7 @@ import {
   downloadFile,
   downloadFolderAsZip,
   showDeleteConfirmation,
+  warnAboutUnsavedEdit,
 } from "./files";
 import { getFilesHistory } from "./history";
 import { showSpinner, hideSpinner } from "./index";
@@ -29,6 +30,18 @@ function matchesQuery(name: string, query: string): boolean {
   return name.toLowerCase().includes(query);
 }
 
+function clearFilePreview() {
+  setFileContentHeader();
+  resetPreviewSurface();
+  dom.fileContentBody.textContent = DEFAULT_PREVIEW_TEXT;
+  dom.fileContentBody.style.display = "block";
+  dom.fileContentTextarea.value = "";
+  dom.fileContentTextarea.style.display = "none";
+  state.currentFilePath = "";
+  state.currentFileIsEditable = false;
+  updateEditorActions();
+}
+
 export function renderFileList() {
   dom.fileList.innerHTML = "";
 
@@ -36,23 +49,13 @@ export function renderFileList() {
   const query = getSearchQuery();
 
   const fileNames = Object.keys(files);
-  const currentFilePath =
-    state.currentPath && state.currentFileName
-      ? `${state.currentPath}/${state.currentFileName}`
-      : state.currentFileName;
-  const currentHistoryPath =
-    state.currentPath && state.activeHistoryFileName
-      ? `${state.currentPath}/${state.activeHistoryFileName}`
-      : state.activeHistoryFileName;
+  const pathPrefix = state.currentPath ? `${state.currentPath}/` : "";
   if (
-    state.currentFileName &&
+    state.currentFilePath &&
     !state.isEditMode &&
-    !fileNames.includes(state.currentFileName)
+    !fileNames.some((name) => pathPrefix + name === state.currentFilePath)
   ) {
-    if (dom.fileContentTitle) dom.fileContentTitle.textContent = "";
-    if (dom.fileContentBody) dom.fileContentBody.textContent = "";
-    if (dom.fileContentTextarea) dom.fileContentTextarea.value = "";
-    state.currentFileName = "";
+    clearFilePreview();
   }
   if (
     state.activeHistoryFileName &&
@@ -86,18 +89,7 @@ export function renderFileList() {
     backItem.style.cursor = "pointer";
     backItem.addEventListener("click", async () => {
       showSpinner();
-      const pathParts = state.currentPath.split("/");
-      if (pathParts.length > 0) pathParts.pop();
-
-      state.currentPath = pathParts.join("/");
-      await getFiles(state.currentPath);
-      setFileContentHeader();
-      resetPreviewSurface();
-      dom.fileContentBody.textContent = DEFAULT_PREVIEW_TEXT;
-      dom.fileContentTextarea.style.display = "none";
-      state.currentFileName = "";
-      state.currentFileIsEditable = false;
-      updateEditorActions();
+      await getFiles(state.currentPath.split("/").slice(0, -1).join("/"));
       hideSpinner();
     });
 
@@ -133,7 +125,7 @@ export function renderFileList() {
     const historyBtn = document.createElement("button");
     const renameBtn = document.createElement("button");
     const metaBtn = document.createElement("button");
-    const itemPath = state.currentPath ? `${state.currentPath}/${name}` : name;
+    const itemPath = pathPrefix + name;
 
     itemLabel.classList.add("item-label");
 
@@ -165,6 +157,7 @@ export function renderFileList() {
     historyBtn.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
+      if (metadata.file && warnAboutUnsavedEdit()) return;
       showSpinner();
       if (metadata.file) {
         await showItemMetadata(name);
@@ -230,14 +223,9 @@ export function renderFileList() {
       input.addEventListener("blur", () => {
         const newName = input.value.trim();
         if (newName && newName !== currentName) {
-          const oldPath = state.currentPath
-            ? `${state.currentPath}/${currentName}`
-            : currentName;
-          const newPath = state.currentPath
-            ? `${state.currentPath}/${newName}`
-            : newName;
+          const newPath = pathPrefix + newName;
           import("./files").then((m) =>
-            m.renameItem(oldPath, newPath, isFolder, currentName, newName),
+            m.renameItem(itemPath, newPath, isFolder, currentName, newName),
           );
         }
         restoreLabelText();
@@ -259,6 +247,7 @@ export function renderFileList() {
       labelText.textContent = name;
       listItem.style.cursor = "pointer";
       listItem.addEventListener("click", async () => {
+        if (warnAboutUnsavedEdit()) return;
         showSpinner();
         setActiveItem(listItem);
         await showItemMetadata(name);
@@ -278,17 +267,7 @@ export function renderFileList() {
         showSpinner();
         setActiveItem(listItem);
         await showItemMetadata(name);
-        state.currentPath = state.currentPath
-          ? `${state.currentPath}/${name}`
-          : name;
-        await getFiles(state.currentPath);
-        setFileContentHeader();
-        resetPreviewSurface();
-        dom.fileContentBody.textContent = DEFAULT_PREVIEW_TEXT;
-        dom.fileContentTextarea.style.display = "none";
-        state.currentFileName = "";
-        state.currentFileIsEditable = false;
-        updateEditorActions();
+        await getFiles(itemPath);
         hideSpinner();
       });
       buttonGroup.append(downloadBtn, metaBtn, renameBtn, delBtn);

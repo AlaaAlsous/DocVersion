@@ -228,11 +228,12 @@ export function resetDetailsPanels() {
   state.currentFileIsEditable = false;
   updateEditorActions();
 
-  state.currentFileName = "";
+  state.currentFilePath = "";
   state.activeHistoryFileName = "";
   state.activeHistoryEntries = [];
   state.historyCursor = -1;
   state.isEditMode = false;
+  state.previewRequest += 1;
 }
 
 export async function login() {
@@ -361,7 +362,7 @@ export async function logout() {
   localStorage.removeItem("username");
 
   state.currentPath = "";
-  state.currentFileName = "";
+  state.currentFilePath = "";
   state.activeHistoryFileName = "";
 
   if (state.connection) {

@@ -180,9 +180,7 @@ export async function shareFile() {
   showSpinner();
 
   try {
-    const filePath = state.currentPath
-      ? `${state.currentPath}/${state.currentFileName}`
-      : state.currentFileName;
+    const filePath = state.currentFilePath;
 
     const res = await fetchWithAuth("/api/files/share", {
       method: "POST",

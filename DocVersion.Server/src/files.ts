@@ -5,7 +5,11 @@ import {
   showErrorMessage,
   showSuccessMessage,
 } from "./messages";
-import { renderFilePreview, showTextPreview } from "./preview";
+import {
+  renderFilePreview,
+  setFileContentHeader,
+  showTextPreview,
+} from "./preview";
 import { editFile, cancelEdit } from "./preview";
 export { editFile, cancelEdit };
 import {
@@ -14,12 +18,28 @@ import {
   setExplorerPath,
   resetDetailsPanels,
 } from "./auth";
-import { getFilesHistory } from "./history";
+import { closeFileHistory, getFilesHistory } from "./history";
 import { displayFiles } from "./display";
 import { showSpinner, hideSpinner } from "./index";
 
+export function warnAboutUnsavedEdit(): boolean {
+  if (state.isEditMode) {
+    showErrorMessage(
+      `Save or cancel your changes to ${state.currentFilePath} first`,
+    );
+  }
+  return state.isEditMode;
+}
+
 export async function getFiles(path = "") {
-  state.currentPath = path || "";
+  const request = ++state.filesRequest;
+
+  if (path !== state.currentPath) {
+    state.currentPath = path;
+    state.previewRequest += 1;
+    closeFileHistory();
+    displayFiles({});
+  }
   setExplorerPath(state.currentPath);
   dom.logoutBtn.style.display = "inline-flex";
 
@@ -28,6 +48,7 @@ export async function getFiles(path = "") {
     const encodedPath = toApiPath(path);
     const url = encodedPath ? `/api/items/${encodedPath}` : "/api/files";
     const response = await fetchWithAuth(url);
+    if (request !== state.filesRequest) return;
 
     if (handleUnauthorizedResponse(response)) {
       hideSpinner();
@@ -41,16 +62,21 @@ export async function getFiles(path = "") {
     }
 
     const files = await response.json();
+    if (request !== state.filesRequest) return;
     clearErrorMessage();
     displayFiles(files);
     hideSpinner();
   } catch (error) {
+    if (request !== state.filesRequest) return;
     hideSpinner();
     showErrorMessage("Error fetching files");
   }
 }
 
 export async function showFileContent(fileName: string, contextLabel = "") {
+  if (warnAboutUnsavedEdit()) return;
+
+  const request = ++state.previewRequest;
   const filePath = state.currentPath
     ? `${state.currentPath}/${fileName}`
     : fileName;
@@ -71,7 +97,7 @@ export async function showFileContent(fileName: string, contextLabel = "") {
       return;
     }
 
-    await renderFilePreview(response, fileName, contextLabel);
+    await renderFilePreview(response, filePath, contextLabel, request);
 
     hideSpinner();
     clearErrorMessage();
@@ -82,12 +108,9 @@ export async function showFileContent(fileName: string, contextLabel = "") {
 }
 
 export async function saveFile() {
-  if (!state.currentFileName) return;
+  if (!state.currentFilePath) return;
 
-  const filePath = state.currentPath
-    ? `${state.currentPath}/${state.currentFileName}`
-    : state.currentFileName;
-  const encodedFilePath = toApiPath(filePath);
+  const encodedFilePath = toApiPath(state.currentFilePath);
   let content = "";
   const monacoDiv = document.getElementById("monacoEditor");
   if (
@@ -484,7 +507,8 @@ export async function deleteItem(item: string) {
       return;
     }
 
-    resetDetailsPanels();
+    const isOpenFileDeleted = `${state.currentFilePath}/`.startsWith(`${item}/`);
+    if (!state.isEditMode || isOpenFileDeleted) resetDetailsPanels();
     await getFiles(state.currentPath);
     hideSpinner();
     showSuccessMessage(`Deleted: ${item.split("/").pop()}`);
@@ -673,8 +697,16 @@ export async function renameItem(
       }
       return;
     }
+    if (
+      state.isEditMode &&
+      `${state.currentFilePath}/`.startsWith(`${oldName}/`)
+    ) {
+      state.currentFilePath =
+        newName + state.currentFilePath.slice(oldName.length);
+      setFileContentHeader(state.currentFilePath);
+    }
     await getFiles(state.currentPath);
-    if (!isFolder && newName) {
+    if (!isFolder && newName && !state.isEditMode) {
       const newFileName = newName.split("/").pop() ?? newName;
       await showItemMetadata(newFileName);
       await showFileContent(newFileName);

@@ -45,7 +45,12 @@ export const state = {
   authMode: "login" as "login" | "register",
   connection: null as any,
   currentPath: "",
-  currentFileName: "",
+  currentFilePath: "",
+  get currentFileName() {
+    return this.currentFilePath.split("/").pop() ?? "";
+  },
+  filesRequest: 0,
+  previewRequest: 0,
   activeHistoryFileName: "",
   activeHistoryEntries: [] as any[],
   historyCursor: -1,

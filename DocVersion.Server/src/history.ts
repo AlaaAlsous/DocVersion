@@ -7,7 +7,7 @@ import {
 } from "./messages";
 import { renderFilePreview } from "./preview";
 import { fetchWithAuth, handleUnauthorizedResponse } from "./auth";
-import { showFileContent, getFiles } from "./files";
+import { showFileContent, getFiles, warnAboutUnsavedEdit } from "./files";
 
 export function closeFileHistory() {
   state.activeHistoryFileName = "";
@@ -44,6 +44,7 @@ export async function showHistoryVersionContent(
     ? `${state.currentPath}/${fileName}`
     : fileName;
   const encodedFilePath = toApiPath(filePath);
+  const request = ++state.previewRequest;
 
   try {
     const response = await fetchWithAuth(
@@ -59,7 +60,7 @@ export async function showHistoryVersionContent(
       return;
     }
 
-    await renderFilePreview(response, fileName, `History v${version}`);
+    await renderFilePreview(response, filePath, `History v${version}`, request);
 
     clearErrorMessage();
   } catch (error) {
@@ -132,6 +133,8 @@ export async function getFilesHistory(filename: string) {
 }
 
 export async function restoreFileVersion(filename: string, version: number) {
+  if (warnAboutUnsavedEdit()) return;
+
   const filePath = state.currentPath
     ? `${state.currentPath}/${filename}`
     : filename;
