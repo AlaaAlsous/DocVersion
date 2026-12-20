@@ -111,6 +111,7 @@ Systemet använder följande Azure-tjänster:
 - Registrera konto med validering
 - Refresh token-flöde (automatisk tokenuppdatering)
 - Byta lösenord, vilket loggar ut andra enheter
+- Återställa glömt lösenord med en länk via e-post
 - Logout och token-invalidation (RefreshTokenVersion)
 - Användar-avatar med initialer i topbaren
 
@@ -207,6 +208,8 @@ Systemet använder följande Azure-tjänster:
 - `POST /api/login/refresh`
 - `POST /api/login/logout`
 - `POST /api/login/password`
+- `POST /api/login/forgot`
+- `POST /api/login/reset`
 
 ### Filer: api/files och api/items
 
@@ -332,7 +335,8 @@ DocVersion/
    ├─ Services/
    │  ├─ FileService.cs
    │  ├─ BlobStorageService.cs
-   │  └─ BinCleanupService.cs
+   │  ├─ BinCleanupService.cs
+   │  └─ PasswordResetMailer.cs
    ├─ src/
    │  ├─ auth.ts
    │  ├─ bin.ts
@@ -412,10 +416,21 @@ Servern läser hemligheter från Azure Key Vault (`KeyVaultUrl` i `appsettings.j
 - `SqlConnectionString` — databasanslutning
 - `Jwt-Key` — JWT-signeringsnyckel
 - `AzureBlob-ConnectionString` — blob-lagring
+- `Smtp-Password` — lösenord för e-post (valfri)
 
 Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället.
 
 Varje användare får lagra 1024 MB. Alla versioner räknas, även för filer i papperskorgen. Gränsen ändras med `Storage:MaxMegabytesPerUser` i `appsettings.json`, eller med `Storage__MaxMegabytesPerUser` i App Service.
+
+### E-post för glömt lösenord
+
+E-post skickas med SMTP. Så här används ett gratis Gmail-konto:
+
+1. Slå på tvåstegsverifiering i Google-kontot och skapa ett applösenord på `https://myaccount.google.com/apppasswords`.
+2. Spara applösenordet utan mellanslag i Key Vault som `Smtp-Password`.
+3. Lägg till `Smtp__UserName` med Gmail-adressen i App Service.
+
+En annan leverantör väljs med `Smtp:Host` och `Smtp:Port`, och avsändaradressen med `Smtp:From`. `PublicUrl` är adressen som länken i mejlet pekar på. Lokalt, utan SMTP, skrivs länken i terminalen i stället.
 
 ---
 
@@ -425,6 +440,7 @@ Varje användare får lagra 1024 MB. Alla versioner räknas, även för filer i 
 - JWT med validering av issuer, audience, lifetime och signing key
 - Refresh token i HttpOnly-cookie med SameSite=Strict
 - RefreshTokenVersion för revocation vid logout och lösenordsbyte
+- Länkar för glömt lösenord gäller en gång och i 30 minuter, och högst ett mejl per adress skickas var femte minut
 - Content-Security-Policy och andra säkerhetsheaders (`Security/SecurityHeaders.cs`)
 - Rate limiter för inloggning, registrering och lösenordsbyte (10 requests/minut per IP-adress)
 - Eventflöde scoped per användare i SignalR
