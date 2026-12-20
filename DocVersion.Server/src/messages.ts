@@ -7,6 +7,14 @@ export function clearModalError() {
   }
   dom.modalError.textContent = "";
   dom.modalError.classList.add("hidden");
+  dom.modalError.classList.remove("success");
+}
+
+export function showModalSuccess(message: string) {
+  clearModalError();
+  dom.modalError.textContent = message;
+  dom.modalError.classList.add("success");
+  dom.modalError.classList.remove("hidden");
 }
 
 export function showModalError(message: string) {

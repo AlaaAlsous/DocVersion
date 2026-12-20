@@ -7,6 +7,8 @@ export const dom = {
   modalPassword: document.getElementById("modalPassword") as any,
   modalSubmit: document.getElementById("modalSubmit") as any,
   modalModeToggle: document.getElementById("modalModeToggle") as any,
+  forgotPasswordBtn: document.getElementById("forgotPasswordBtn") as any,
+  passwordTitle: document.getElementById("passwordTitle") as any,
   logoutBtn: document.getElementById("logoutBtn") as any,
   changePasswordBtn: document.getElementById("changePasswordBtn") as any,
   passwordModal: document.getElementById("passwordModal") as any,
@@ -54,7 +56,8 @@ export const dom = {
 };
 
 export const state = {
-  authMode: "login" as "login" | "register",
+  authMode: "login" as "login" | "register" | "forgot",
+  resetToken: "",
   connection: null as any,
   currentPath: "",
   currentFilePath: "",

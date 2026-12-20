@@ -1,6 +1,11 @@
-import { dom } from "./state";
-import { fetchWithAuth, handleUnauthorizedResponse, storeTokens } from "./auth";
-import { showSuccessMessage } from "./messages";
+import { dom, state } from "./state";
+import {
+  fetchWithAuth,
+  handleUnauthorizedResponse,
+  logout,
+  storeTokens,
+} from "./auth";
+import { showModalSuccess, showSuccessMessage } from "./messages";
 import { getServerMessage } from "./utils";
 
 function showPasswordError(message: string) {
@@ -9,13 +14,28 @@ function showPasswordError(message: string) {
 }
 
 export function openPasswordModal() {
+  const isReset = !!state.resetToken;
   dom.passwordForm.reset();
   showPasswordError("");
+  dom.passwordTitle.textContent = isReset
+    ? "Choose New Password"
+    : "Change Password";
+  dom.currentPassword.style.display = isReset ? "none" : "";
   dom.passwordModal.style.display = "flex";
-  dom.currentPassword.focus();
+  (isReset ? dom.newPassword : dom.currentPassword).focus();
+}
+
+export function openPasswordResetLink() {
+  const prefix = "#reset=";
+  if (!location.hash.startsWith(prefix)) return;
+
+  state.resetToken = location.hash.slice(prefix.length);
+  history.replaceState(null, "", location.pathname);
+  openPasswordModal();
 }
 
 export function closePasswordModal() {
+  state.resetToken = "";
   dom.passwordForm.reset();
   dom.passwordModal.style.display = "none";
 }
@@ -24,7 +44,7 @@ export async function changePassword() {
   const currentPassword = dom.currentPassword.value.trim();
   const newPassword = dom.newPassword.value.trim();
 
-  if (!currentPassword || !newPassword) {
+  if ((!currentPassword && !state.resetToken) || !newPassword) {
     showPasswordError("Fill in all fields");
     return;
   }
@@ -36,11 +56,17 @@ export async function changePassword() {
 
   dom.passwordSubmit.disabled = true;
   try {
-    const response = await fetchWithAuth("/api/login/password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
+    const response = state.resetToken
+      ? await fetch("/api/login/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: state.resetToken, newPassword }),
+        })
+      : await fetchWithAuth("/api/login/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ currentPassword, newPassword }),
+        });
     if (handleUnauthorizedResponse(response)) return;
 
     if (!response.ok) {
@@ -49,6 +75,13 @@ export async function changePassword() {
           ? "Too many attempts. Try again in a minute."
           : (await getServerMessage(response)) || "Could not change password",
       );
+      return;
+    }
+
+    if (state.resetToken) {
+      closePasswordModal();
+      await logout();
+      showModalSuccess("Password changed. Log in with your new password");
       return;
     }
 

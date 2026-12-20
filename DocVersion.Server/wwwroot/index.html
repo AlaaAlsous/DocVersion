@@ -232,6 +232,7 @@ Select a file to preview its content.</pre
           placeholder="Password"
           autocomplete="current-password"
         />
+        <button id="forgotPasswordBtn" type="button">Forgot password?</button>
         <p id="modalError" class="hidden"></p>
         <button id="modalSubmit">Log In</button>
         <button id="modalModeToggle" type="button">Create Account</button>
@@ -239,7 +240,7 @@ Select a file to preview its content.</pre
     </div>
     <div id="passwordModal">
       <div>
-        <h2>Change Password</h2>
+        <h2 id="passwordTitle">Change Password</h2>
         <form id="passwordForm">
           <input
             id="currentPassword"
@@ -260,7 +261,7 @@ Select a file to preview its content.</pre
             autocomplete="new-password"
           />
           <p id="passwordError" class="hidden"></p>
-          <button id="passwordSubmit" type="submit">Change Password</button>
+          <button id="passwordSubmit" type="submit">Save Password</button>
           <button id="passwordCancel" type="button">Cancel</button>
         </form>
       </div>

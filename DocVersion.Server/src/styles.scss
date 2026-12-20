@@ -1848,6 +1848,25 @@ audio.file-preview-media {
     visibility 0.16s ease;
 }
 
+#modalError.success {
+  color: var(--gh-success-text);
+}
+
+#forgotPasswordBtn {
+  display: block;
+  margin: 0 0 0.5rem auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--gh-accent);
+  font-size: 0.85rem;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
 #modalError.hidden,
 #passwordError.hidden {
   opacity: 0;

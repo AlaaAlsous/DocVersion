@@ -28,6 +28,7 @@ import {
   handleUnauthorizedResponse,
   submitAuthForm,
   toggleAuthMode,
+  setAuthMode,
   setCurrentUser,
   setExplorerPath,
   resetDetailsPanels,
@@ -61,6 +62,7 @@ import {
 } from "./history";
 import {
   openPasswordModal,
+  openPasswordResetLink,
   closePasswordModal,
   changePassword,
 } from "./password";
@@ -72,6 +74,8 @@ dom.uploadBtn.addEventListener("click", uploadFile);
 dom.createFolderBtn.addEventListener("click", createFolder);
 dom.modalSubmit.addEventListener("click", submitAuthForm);
 dom.modalModeToggle.addEventListener("click", toggleAuthMode);
+dom.forgotPasswordBtn.addEventListener("click", () => setAuthMode("forgot"));
+window.addEventListener("hashchange", openPasswordResetLink);
 dom.logoutBtn.addEventListener("click", logout);
 dom.changePasswordBtn.addEventListener("click", openPasswordModal);
 dom.passwordCancel.addEventListener("click", closePasswordModal);
@@ -285,6 +289,7 @@ export function hideSpinner() {
 setCurrentUser(localStorage.getItem("username") ?? "");
 startSignalR();
 getFiles();
+openPasswordResetLink();
 
 export {
   editFile,

@@ -1,5 +1,11 @@
 import { dom, state, DEFAULT_PREVIEW_TEXT } from "./state";
-import { clearErrorMessage, clearModalError, showModalError } from "./messages";
+import {
+  clearErrorMessage,
+  clearModalError,
+  showModalError,
+  showModalSuccess,
+} from "./messages";
+import { getServerMessage } from "./utils";
 import {
   resetPreviewSurface,
   updateEditorActions,
@@ -84,13 +90,21 @@ function clearTokens() {
 }
 
 function applyAuthModeUi() {
-  const isRegisterMode = state.authMode === "register";
-  setRollingText(dom.modalTitle, isRegisterMode ? "Create Account" : "Sign In");
-  setRollingText(dom.modalSubmit, isRegisterMode ? "Create Account" : "Log In");
+  const [title, submit] = {
+    login: ["Sign In", "Log In"],
+    register: ["Create Account", "Create Account"],
+    forgot: ["Reset Password", "Send Link"],
+  }[state.authMode] as [string, string];
+  const isLoginMode = state.authMode === "login";
+
+  setRollingText(dom.modalTitle, title);
+  setRollingText(dom.modalSubmit, submit);
   setRollingText(
     dom.modalModeToggle,
-    isRegisterMode ? "Back to Sign In" : "Create Account",
+    isLoginMode ? "Create Account" : "Back to Sign In",
   );
+  dom.modalPassword.style.display = state.authMode === "forgot" ? "none" : "";
+  dom.forgotPasswordBtn.style.display = isLoginMode ? "" : "none";
 }
 
 export function toggleAuthMode() {
@@ -99,7 +113,7 @@ export function toggleAuthMode() {
   applyAuthModeUi();
 }
 
-export function setAuthMode(mode: "login" | "register") {
+export function setAuthMode(mode: typeof state.authMode) {
   state.authMode = mode;
   clearModalError();
   applyAuthModeUi();
@@ -111,7 +125,43 @@ export async function submitAuthForm() {
     return;
   }
 
+  if (state.authMode === "forgot") {
+    await requestPasswordReset();
+    return;
+  }
+
   await login();
+}
+
+async function requestPasswordReset() {
+  const email = dom.modalUserName.value.trim();
+  if (!email) {
+    showModalError("Email is required");
+    return;
+  }
+
+  dom.modalSubmit.disabled = true;
+  try {
+    const response = await fetch("/api/login/forgot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+
+    if (response.ok) {
+      showModalSuccess(await getServerMessage(response));
+    } else {
+      showModalError(
+        response.status === 429
+          ? "Too many attempts. Try again in a minute."
+          : (await getServerMessage(response)) || "Could not send the link",
+      );
+    }
+  } catch {
+    showModalError("Could not reach server");
+  } finally {
+    dom.modalSubmit.disabled = false;
+  }
 }
 
 async function requestTokenRefresh(): Promise<RefreshResult> {
@@ -400,7 +450,7 @@ export async function logout() {
 
   dom.logoutBtn.style.display = "none";
   dom.changePasswordBtn.style.display = "none";
-  closePasswordModal();
+  if (!state.resetToken) closePasswordModal();
   setCurrentUser("");
 
   setAuthMode("login");
