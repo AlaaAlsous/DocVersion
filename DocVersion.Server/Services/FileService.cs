@@ -16,7 +16,7 @@ public class FileService
     private readonly AppDbContext _dbContext;
     private readonly FileExtensionContentTypeProvider _contentTypeProvider = new();
     private readonly IHubContext<EventsHub> _hub;
-    private readonly BlobStorageService _blob;
+    private readonly FileStorage _blob;
     private readonly ILogger<FileService> _logger;
     private readonly long _maxMegabytesPerUser;
 
@@ -25,7 +25,7 @@ public class FileService
     // FileHistories.FilePath holds 450 characters, and deleting a folder adds ".bin/<32 characters>/" to the path.
     private const int MaxPathLength = 450 - 38;
 
-    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, BlobStorageService blob, ILogger<FileService> logger, IConfiguration config)
+    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, FileStorage blob, ILogger<FileService> logger, IConfiguration config)
     {
         _dbContext = dbContext;
         _hub = hub;

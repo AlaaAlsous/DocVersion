@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Azure.Storage;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
@@ -6,10 +7,8 @@ using Azure.Security.KeyVault.Secrets;
 
 namespace DocVersion.Server.Services
 {
-    public class BlobStorageService
+    public class BlobStorageService : FileStorage
     {
-        private const int MaxBlobNameLength = 1024;
-
         private static readonly BlobUploadOptions UploadOptions = new()
         {
             TransferOptions = new StorageTransferOptions
@@ -66,33 +65,14 @@ namespace DocVersion.Server.Services
             return null;
         }
 
-        private static string NormalizeBlobName(string username, string? path)
-        {
-            path ??= string.Empty;
-
-            path = path.Replace("\\", "/").TrimStart('/');
-
-            var blobName = $"{username}/{path}";
-
-            // Uri resolves dot segments, which would reach another user's files.
-            if (blobName.Split('/').Any(segment => segment is "." or ".."))
-                throw FilePathException.Invalid();
-
-            if (blobName.Length > MaxBlobNameLength)
-                throw FilePathException.TooLong();
-
-            return blobName;
-        }
-
-
-        public async Task UploadAsync(string username, string path, System.IO.Stream content, CancellationToken ct = default)
+        public override async Task UploadAsync(string username, string path, Stream content, CancellationToken ct = default)
         {
             var blobName = NormalizeBlobName(username, path);
             var blob = _container.GetBlobClient(blobName);
             await blob.UploadAsync(content, UploadOptions, ct);
         }
 
-        public async Task<(System.IO.Stream? Stream, BlobDownloadDetails? Details)> DownloadAsync(
+        public override async Task<(Stream? Stream, StoredFileInfo? Details)> DownloadAsync(
             string username,
             string path,
             CancellationToken ct = default)
@@ -105,10 +85,11 @@ namespace DocVersion.Server.Services
                 return (null, null);
 
             var resp = await blob.DownloadAsync(ct);
-            return (resp.Value.Content, resp.Value.Details);
+            var details = resp.Value.Details;
+            return (resp.Value.Content, new StoredFileInfo(details.ContentLength, details.CreatedOn, details.LastModified));
         }
 
-        public async Task<bool> ExistsAsync(string username, string path, CancellationToken ct = default)
+        public override async Task<bool> ExistsAsync(string username, string path, CancellationToken ct = default)
         {
             var blobName = NormalizeBlobName(username, path);
             var blob = _container.GetBlobClient(blobName);
@@ -116,139 +97,28 @@ namespace DocVersion.Server.Services
             return exists.Value;
         }
 
-        public async Task<bool> FolderExistsAsync(string username, string folder, CancellationToken ct = default)
-        {
-            var prefix = NormalizeBlobName(username, folder).TrimEnd('/') + "/";
-
-            await foreach (var _ in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, ct))
-                return true;
-
-            return false;
-        }
-
-        public async Task DeleteAsync(string username, string path, CancellationToken ct = default)
+        public override async Task DeleteAsync(string username, string path, CancellationToken ct = default)
         {
             var blobName = NormalizeBlobName(username, path);
             var blob = _container.GetBlobClient(blobName);
             await blob.DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: ct);
         }
 
-        public async Task<List<(string Name, bool IsFile, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>>
-            ListFolderAsync(string username, string? folder, CancellationToken ct = default)
+        protected override async IAsyncEnumerable<StoredFileEntry> ListByPrefixAsync(string prefix, [EnumeratorCancellation] CancellationToken ct)
         {
-            var prefix = string.IsNullOrWhiteSpace(folder)
-                ? $"{username}/"
-                : $"{username}/{folder.Replace("\\", "/").TrimEnd('/')}/";
-
-            var results = new Dictionary<string, (bool IsFile, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>();
-
-            await foreach (var item in _container.GetBlobsAsync(
-                               BlobTraits.None,
-                               BlobStates.None,
-                               prefix,
-                               ct))
-            {
-                var relative = item.Name.Substring(prefix.Length);
-
-                if (string.IsNullOrWhiteSpace(relative))
-                    continue;
-
-                if (string.IsNullOrWhiteSpace(folder) && (relative.StartsWith(".history/") || relative.StartsWith(".bin/")))
-                    continue;
-
-                var slashIndex = relative.IndexOf('/');
-                if (slashIndex == -1)
-                {
-                    results[relative] = (
-                        true,
-                        item.Properties.ContentLength ?? 0,
-                        item.Properties.CreatedOn,
-                        item.Properties.LastModified
-                    );
-                }
-                else
-                {
-                    var folderName = relative[..slashIndex];
-
-                    if (string.IsNullOrWhiteSpace(folderName))
-                        continue;
-
-                    if (!results.TryGetValue(folderName, out var folderEntry))
-                        folderEntry = (false, 0, null, null);
-
-                    if (!folderEntry.IsFile)
-                    {
-                        folderEntry.Bytes += item.Properties.ContentLength ?? 0;
-                        results[folderName] = folderEntry;
-                    }
-                }
-            }
-
-            return results
-                .Where(x => !string.IsNullOrWhiteSpace(x.Key))
-                .Select(kvp => (
-                    kvp.Key,
-                    kvp.Value.IsFile,
-                    kvp.Value.Bytes,
-                    kvp.Value.Created,
-                    kvp.Value.Modified))
-                .ToList();
+            await foreach (var item in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, ct))
+                yield return new StoredFileEntry(item.Name, item.Properties.ContentLength ?? 0, item.Properties.CreatedOn, item.Properties.LastModified);
         }
 
-        public async Task<List<string>> ListAllFilesRecursiveAsync(string username, string folder, CancellationToken ct = default)
-        {
-            var prefix = string.IsNullOrWhiteSpace(folder)
-                ? $"{username}/"
-                : $"{username}/{folder.Replace("\\", "/").TrimEnd('/')}/";
-
-            var list = new List<string>();
-
-            await foreach (var item in _container.GetBlobsAsync(
-                               BlobTraits.None,
-                               BlobStates.None,
-                               prefix,
-                               ct))
-            {
-                list.Add(item.Name);
-            }
-
-            return list;
-        }
-
-        public async Task<List<(string Path, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>>
-            ListAllWithPropertiesAsync(string username, string? folder = null, CancellationToken ct = default)
-        {
-            var userPrefix = $"{username}/";
-            var prefix = string.IsNullOrWhiteSpace(folder)
-                ? userPrefix
-                : $"{userPrefix}{folder.Replace("\\", "/").TrimEnd('/')}/";
-            var list = new List<(string Path, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>();
-
-            await foreach (var item in _container.GetBlobsAsync(
-                               BlobTraits.None,
-                               BlobStates.None,
-                               prefix,
-                               ct))
-            {
-                list.Add((
-                    item.Name.Substring(userPrefix.Length),
-                    item.Properties.ContentLength ?? 0,
-                    item.Properties.CreatedOn,
-                    item.Properties.LastModified));
-            }
-
-            return list;
-        }
-
-        public async Task<BlobProperties?> GetPropertiesAsync(string username, string path, CancellationToken ct = default)
+        public override async Task<StoredFileInfo?> GetPropertiesAsync(string username, string path, CancellationToken ct = default)
         {
             var blobName = NormalizeBlobName(username, path);
             var blob = _container.GetBlobClient(blobName);
 
             try
             {
-                var props = await blob.GetPropertiesAsync(cancellationToken: ct);
-                return props.Value;
+                var props = (await blob.GetPropertiesAsync(cancellationToken: ct)).Value;
+                return new StoredFileInfo(props.ContentLength, props.CreatedOn, props.LastModified);
             }
             catch
             {
@@ -256,7 +126,7 @@ namespace DocVersion.Server.Services
             }
         }
 
-        public async Task CopyAsync(string username, string sourcePath, string destPath, CancellationToken ct = default)
+        public override async Task CopyAsync(string username, string sourcePath, string destPath, CancellationToken ct = default)
         {
             var sourceName = NormalizeBlobName(username, sourcePath);
             var destName = NormalizeBlobName(username, destPath);
