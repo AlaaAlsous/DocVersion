@@ -201,6 +201,7 @@ Systemet använder följande Azure-tjänster:
 - Fel-/success-meddelanden med auto-dismiss
 - Gemensam bekräftelsedialog för att ta bort, tömma papperskorgen och sluta dela, med röd knapp för det som inte går att ångra
 - Responsiv design anpassad för desktop och mobil
+- Kan installeras som app på mobil och dator, med statusfältet i samma färg som topbaren
 
 ---
 
@@ -369,6 +370,7 @@ DocVersion/
    │  └─ styles.scss
    └─ wwwroot/
       ├─ index.html
+      ├─ manifest.webmanifest
       ├─ css/
       ├─ js/
       │  └─ vendor/
