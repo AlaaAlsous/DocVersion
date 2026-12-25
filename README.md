@@ -96,8 +96,8 @@ Systemet använder följande Azure-tjänster:
 
 ### Lagring och versionering
 
-- Metadata lagras i Azure SQL Database
-- Filer och versioner lagras i Azure Blob Storage
+- Metadata lagras i Azure SQL Database, eller i PostgreSQL när `DATABASE_URL` finns
+- Filer och versioner lagras i Azure Blob Storage, eller i en mapp på disken när `Storage:Path` finns
 - Varje användares filer separeras logiskt i containers/folders
 - Versionshistorik kopplas via databasen
 
@@ -303,6 +303,8 @@ DocVersion/
 ├─ DocVersion.sln
 ├─ package.json
 ├─ package-lock.json
+├─ Dockerfile
+├─ .dockerignore
 ├─ .gitignore
 ├─ README.md
 ├─ DocVersion.Core/
@@ -323,10 +325,13 @@ DocVersion/
    │  ├─ FilesController.cs
    │  └─ SharedController.cs
    ├─ Data/
-   │  └─ AppDbContext.cs
+   │  ├─ AppDbContext.cs
+   │  ├─ PostgresAppDbContext.cs
+   │  └─ PostgresConnection.cs
    ├─ Hubs/
    │  └─ EventHub.cs
    ├─ Migrations/
+   │  └─ Postgres/
    ├─ Models/
    │  ├─ UserAccount.cs
    │  ├─ FileHistory.cs
@@ -339,7 +344,9 @@ DocVersion/
    │  └─ SecurityHeaders.cs
    ├─ Services/
    │  ├─ FileService.cs
+   │  ├─ FileStorage.cs
    │  ├─ BlobStorageService.cs
+   │  ├─ DiskFileStorage.cs
    │  ├─ BinCleanupService.cs
    │  └─ PasswordResetMailer.cs
    ├─ src/
@@ -414,18 +421,46 @@ Skriptet:
 
 Skriptet kan köras från vilken mapp som helst och stannar om något steg misslyckas.
 
+### Egen server med Docker och Coolify
+
+`Dockerfile` i roten bygger frontend och server, och appen lyssnar på port 8080. Med PostgreSQL och filer på disk behövs varken Key Vault eller Blob Storage.
+
+| Inställning | Värde |
+|---|---|
+| Build Pack | `Dockerfile` |
+| Ports Exposes | `8080` |
+| Persistent Storage | Destination Path `/app/Data` |
+| `DATABASE_URL` | PostgreSQL-adressen, till exempel `postgres://user:password@host:5432/db` |
+| `Jwt__Key` | En lång slumpad hemlighet |
+| `PublicUrl` | Appens adress, som länken i mejlet för glömt lösenord pekar på |
+| `ClientIpHeader` | `CF-Connecting-IP` bakom en Cloudflare-tunnel, så att inloggningsgränsen räknas per besökare |
+| `Smtp__UserName`, `Smtp__Password` | Valfritt, för glömt lösenord |
+
+Filerna sparas i `/app/Data/files` (`Storage__Path`). Utan Persistent Storage försvinner de vid nästa deploy. Tabellerna skapas när appen startar.
+
+PostgreSQL har egna migrationer i `Migrations/Postgres`. Efter en ändring i modellerna skapas en migration för varje databas, i mappen `DocVersion.Server`:
+
+```powershell
+dotnet ef migrations add <Namn> --context AppDbContext
+$env:DATABASE_URL = "postgres://design:design@localhost:5432/design"
+dotnet ef migrations add <Namn> --context PostgresAppDbContext --output-dir Migrations/Postgres
+Remove-Item Env:DATABASE_URL
+```
+
+Adressen behöver ingen databas. Den talar bara om att PostgreSQL ska användas.
+
 ---
 
 ## Konfiguration
 
-Servern läser hemligheter från Azure Key Vault (`KeyVaultUrl` i `appsettings.json`):
+I Azure läser servern hemligheter från Azure Key Vault (`KeyVaultUrl` i `appsettings.json`):
 
 - `SqlConnectionString` — databasanslutning
 - `Jwt-Key` — JWT-signeringsnyckel
 - `AzureBlob-ConnectionString` — blob-lagring
 - `Smtp-Password` — lösenord för e-post (valfri)
 
-Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället.
+Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället. När `DATABASE_URL` finns används inte Key Vault, se [Egen server med Docker och Coolify](#egen-server-med-docker-och-coolify).
 
 Varje användare får lagra 1024 MB. Alla versioner räknas, även för filer i papperskorgen. Gränsen ändras med `Storage:MaxMegabytesPerUser` i `appsettings.json`, eller med `Storage__MaxMegabytesPerUser` i App Service.
 
