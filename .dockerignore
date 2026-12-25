@@ -1,0 +1,13 @@
+.git
+.vs
+.azurite
+node_modules
+**/bin
+**/obj
+DocVersion.Client
+DocVersion.Tests
+DocVersion.Server/wwwroot/css
+DocVersion.Server/wwwroot/js/*.js
+DocVersion.Server/wwwroot/js/vendor/monaco
+**/*.user
+**/appsettings.Development.json
