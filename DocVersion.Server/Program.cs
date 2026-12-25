@@ -165,7 +165,12 @@ app.UseSecurityHeaders();
 
 var fileProvider = new PhysicalFileProvider(Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"));
 app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
-app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider });
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = fileProvider,
+    // Browsers and Cloudflare check for a newer version, so a deploy is visible at once.
+    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+});
 
 app.UseCors();
 app.UseAuthentication();
