@@ -16,8 +16,10 @@ using DocVersion.Server.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 var keyVaultUrl = builder.Configuration["KeyVaultUrl"];
+var databaseUrl = builder.Configuration["DATABASE_URL"];
+var usesPostgres = !string.IsNullOrEmpty(databaseUrl);
 
-if (!string.IsNullOrEmpty(keyVaultUrl))
+if (!usesPostgres && !string.IsNullOrEmpty(keyVaultUrl))
 {
     var credential = builder.Environment.IsDevelopment()
         ? new DefaultAzureCredential(new DefaultAzureCredentialOptions
@@ -44,22 +46,33 @@ if (!string.IsNullOrEmpty(keyVaultUrl))
         // Email is optional. Without this secret only password reset is unavailable.
     }
 }
-else if (!builder.Environment.IsDevelopment())
+else if (!usesPostgres && !builder.Environment.IsDevelopment())
 {
-    throw new InvalidOperationException("KeyVaultUrl missing.");
+    throw new InvalidOperationException("KeyVaultUrl or DATABASE_URL missing.");
 }
-
-var connectionString = builder.Configuration["SqlConnectionString"]
-    ?? throw new InvalidOperationException("SqlConnectionString missing.");
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("Jwt:Key missing.");
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(connectionString, sqlOptions =>
-    {
-        sqlOptions.EnableRetryOnFailure(5, TimeSpan.FromSeconds(10), null);
-    }));
+if (usesPostgres)
+{
+    builder.Services.AddDbContext<AppDbContext, PostgresAppDbContext>(options =>
+        options.UseNpgsql(PostgresConnection.FromUrl(databaseUrl!), npgsqlOptions =>
+        {
+            npgsqlOptions.EnableRetryOnFailure();
+        }));
+}
+else
+{
+    var connectionString = builder.Configuration["SqlConnectionString"]
+        ?? throw new InvalidOperationException("SqlConnectionString missing.");
+
+    builder.Services.AddDbContext<AppDbContext>(options =>
+        options.UseSqlServer(connectionString, sqlOptions =>
+        {
+            sqlOptions.EnableRetryOnFailure(5, TimeSpan.FromSeconds(10), null);
+        }));
+}
 
 builder.Services.AddCors(options =>
 {
@@ -82,7 +95,11 @@ builder.Services.AddSignalR();
 builder.Services.AddScoped<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
 builder.Services.AddScoped<JwtService>();
 builder.Services.AddScoped<FileService>();
-builder.Services.AddSingleton<BlobStorageService>();
+var storagePath = builder.Configuration["Storage:Path"];
+if (!string.IsNullOrEmpty(storagePath))
+    builder.Services.AddSingleton<FileStorage>(new DiskFileStorage(storagePath));
+else
+    builder.Services.AddSingleton<FileStorage, BlobStorageService>();
 builder.Services.AddHostedService<BinCleanupService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<PasswordResetMailer>();
@@ -91,12 +108,17 @@ builder.Services.AddSingleton<IUserIdProvider, NameUserIdProvider>();
 builder.Services.AddAuthRateLimiter();
 
 var runsInAppService = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID"));
-if (runsInAppService)
+var clientIpHeader = builder.Configuration["ClientIpHeader"];
+var readsClientIpFromProxy = runsInAppService || !string.IsNullOrEmpty(clientIpHeader);
+if (readsClientIpFromProxy)
 {
     // App Service puts the real client address last, and only the last entry is read, so spoofed ones are ignored.
+    // Behind a Cloudflare tunnel ClientIpHeader is CF-Connecting-IP, which Cloudflare always sets itself.
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        if (!string.IsNullOrEmpty(clientIpHeader))
+            options.ForwardedForHeaderName = clientIpHeader;
         options.KnownIPNetworks.Clear();
         options.KnownProxies.Clear();
     });
@@ -130,7 +152,7 @@ builder.Services.Configure<IISServerOptions>(options =>
 
 var app = builder.Build();
 
-if (runsInAppService)
+if (readsClientIpFromProxy)
     app.UseForwardedHeaders();
 
 using (var scope = app.Services.CreateScope())
