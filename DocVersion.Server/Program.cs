@@ -113,7 +113,7 @@ var readsClientIpFromProxy = runsInAppService || !string.IsNullOrEmpty(clientIpH
 if (readsClientIpFromProxy)
 {
     // App Service puts the real client address last, and only the last entry is read, so spoofed ones are ignored.
-    // Behind a Cloudflare tunnel ClientIpHeader is CF-Connecting-IP, which Cloudflare always sets itself.
+    // Behind another proxy, ClientIpHeader must be a header that the proxy always sets itself.
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
@@ -168,7 +168,7 @@ app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = fileProvider,
-    // Browsers and Cloudflare check for a newer version, so a deploy is visible at once.
+    // Browsers and proxies check for a newer version, so a deploy is visible at once.
     OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
 });
 

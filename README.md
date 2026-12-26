@@ -3,7 +3,8 @@
 ![.NET 10](https://img.shields.io/badge/.NET%2010-512BD4?logo=dotnet&logoColor=white)
 ![C#](https://img.shields.io/badge/C%23-239120?logo=csharp&logoColor=white)
 ![ASP.NET Core](https://img.shields.io/badge/ASP.NET%20Core-5C2D91?logo=dotnet&logoColor=white)
-![Azure](https://img.shields.io/badge/Azure_App_Service-0078D4?logo=microsoftazure&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Blob Storage](https://img.shields.io/badge/Azure%20Blob%20Storage-0089D6?logo=microsoftazure&logoColor=white)
 ![Azure Key Vault](https://img.shields.io/badge/Azure%20Key%20Vault-0078D4?logo=microsoftazure&logoColor=white)
 ![Azure SQL Database](https://img.shields.io/badge/Azure%20SQL%20Database-CC2927?logo=microsoftsqlserver&logoColor=white)
@@ -50,7 +51,7 @@ DocVersion är en komplett lösning för filhantering och versionshistorik. Syst
 
 **Realtid och synkronisering:** Alla ändringar uppdateras direkt för aktiva användare via SignalR. Systemet återansluter automatiskt vid anslutningsbrott. Ett kommandoradsverktyg (CLI) låter dig synkronisera mappar och filer mellan din dator och servern i realtid (pull, push, sync).
 
-**Teknik:** Backend är byggd med ASP.NET Core, Entity Framework Core och Azure SQL Database. Filhantering sker via Azure Blob Storage. Applikationen körs i Azure App Service. Hemligheter och konfiguration hanteras via Azure Key Vault. Frontend är en webbapplikation med TypeScript. Inbyggd texteditor (Monaco) är integrerad lokalt. Autentisering använder JWT med access token och refresh token i HttpOnly-cookie. Realtidsuppdateringar sker via SignalR.
+**Teknik:** Backend är byggd med ASP.NET Core och Entity Framework Core, med stöd för PostgreSQL och Azure SQL Database. Filer lagras på disk eller i Azure Blob Storage. Applikationen kan köras med Docker eller i Azure App Service. Hemligheter läses från miljövariabler eller Azure Key Vault. Frontend är en webbapplikation med TypeScript. Inbyggd texteditor (Monaco) är integrerad lokalt. Autentisering använder JWT med access token och refresh token i HttpOnly-cookie. Realtidsuppdateringar sker via SignalR.
 
 ---
 
@@ -62,9 +63,11 @@ Projektet består av tre delar:
 - **DocVersion.Core**: Gemensam kod och hjälpfunktioner
 - **DocVersion.Client**: CLI-verktyg för synkronisering mellan lokal dator och server
 
-### Azure-baserad arkitektur
+### Driftalternativ
 
-Systemet använder följande Azure-tjänster:
+Med Docker används PostgreSQL, filer på disk och miljövariabler, se [Egen server med Docker](#egen-server-med-docker).
+
+I Azure används följande tjänster:
 
 - **Azure App Service** → Hosting av backend API och webbläsargränssnitt
 - **Azure SQL Database** → Databas för användare, metadata och versionshistorik
@@ -76,8 +79,8 @@ Systemet använder följande Azure-tjänster:
 ### Server
 
 - API för inloggning, filhantering och versioner
-- Azure SQL Database via Entity Framework Core
-- Filuppladdning och hämtning via Azure Blob Storage
+- PostgreSQL eller Azure SQL Database via Entity Framework Core
+- Filuppladdning och hämtning via disk eller Azure Blob Storage
 - JWT-baserad autentisering
 - SignalR för realtidsuppdateringar
 - Säkerhetslager med rate limiting och token-revocation
@@ -339,11 +342,13 @@ DocVersion/
    │  ├─ ShareLink.cs
    │  └─ BinItem.cs
    ├─ Security/
+   │  ├─ AuthSetup.cs
    │  ├─ JwtOptions.cs
    │  ├─ JwtService.cs
    │  ├─ NameUserIdProvider.cs
    │  └─ SecurityHeaders.cs
    ├─ Services/
+   │  ├─ FilePathException.cs
    │  ├─ FileService.cs
    │  ├─ FileStorage.cs
    │  ├─ BlobStorageService.cs
@@ -408,6 +413,8 @@ Filer sparas i `.azurite/`. Ta bort den mappen och databasen `DocVersionDev` til
 
 ## Deployment
 
+### Azure
+
 Automatisk deploy med PowerShell:
 
 ```powershell
@@ -423,22 +430,21 @@ Skriptet:
 
 Skriptet kan köras från vilken mapp som helst och stannar om något steg misslyckas.
 
-### Egen server med Docker och Coolify
+### Egen server med Docker
 
 `Dockerfile` i roten bygger frontend och server, och appen lyssnar på port 8080. Med PostgreSQL och filer på disk behövs varken Key Vault eller Blob Storage.
 
 | Inställning | Värde |
 |---|---|
-| Build Pack | `Dockerfile` |
-| Ports Exposes | `8080` |
-| Persistent Storage | Destination Path `/app/Data` |
+| Port | `8080` |
+| Volym | `/app/Data` |
 | `DATABASE_URL` | PostgreSQL-adressen, till exempel `postgres://user:password@host:5432/db` |
 | `Jwt__Key` | En lång slumpad hemlighet |
 | `PublicUrl` | Appens adress, som länken i mejlet för glömt lösenord pekar på |
-| `ClientIpHeader` | `CF-Connecting-IP` bakom en Cloudflare-tunnel, så att inloggningsgränsen räknas per besökare |
+| `ClientIpHeader` | Headern där en proxy framför appen skickar besökarens IP-adress, så att inloggningsgränsen räknas per besökare. Utelämna den utan proxy |
 | `Smtp__UserName`, `Smtp__Password` | Valfritt, för glömt lösenord |
 
-Filerna sparas i `/app/Data/files` (`Storage__Path`). Utan Persistent Storage försvinner de vid nästa deploy. Tabellerna skapas när appen startar.
+Filerna sparas i `/app/Data/files` (`Storage__Path`). Utan volym försvinner de vid nästa deploy. Tabellerna skapas när appen startar.
 
 PostgreSQL har egna migrationer i `Migrations/Postgres`. Efter en ändring i modellerna skapas en migration för varje databas, i mappen `DocVersion.Server`:
 
@@ -462,7 +468,7 @@ I Azure läser servern hemligheter från Azure Key Vault (`KeyVaultUrl` i `appse
 - `AzureBlob-ConnectionString` — blob-lagring
 - `Smtp-Password` — lösenord för e-post (valfri)
 
-Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället. När `DATABASE_URL` finns används inte Key Vault, se [Egen server med Docker och Coolify](#egen-server-med-docker-och-coolify).
+Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället. När `DATABASE_URL` finns används inte Key Vault, se [Egen server med Docker](#egen-server-med-docker).
 
 Varje användare får lagra 1024 MB. Alla versioner räknas, även för filer i papperskorgen. Gränsen ändras med `Storage:MaxMegabytesPerUser` i `appsettings.json`, eller med `Storage__MaxMegabytesPerUser` i App Service.
 
@@ -498,7 +504,7 @@ DocVersion is a cloud-based document management system that provides file storag
 
 The system is secure and uses authentication with login and password. It also supports real-time updates so that all changes are instantly reflected for active users.
 
-The backend is hosted on Azure App Service and uses Azure SQL Database for storing metadata and version history. Files are stored in Azure Blob Storage, and sensitive configuration such as connection strings and security keys are managed securely using Azure Key Vault.
+The backend stores metadata and version history in PostgreSQL or Azure SQL Database, and files on disk or in Azure Blob Storage. It runs with Docker or on Azure App Service. Sensitive configuration such as connection strings and security keys is read from environment variables or Azure Key Vault.
 
 ## Utvecklare
 
