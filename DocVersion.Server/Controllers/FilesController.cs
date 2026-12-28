@@ -405,7 +405,7 @@ public class FilesController : ControllerBase
     }
 
     [HttpPost("share")]
-    public async Task<IActionResult> CreateShareLink([FromBody] ShareRequest request)
+    public async Task<IActionResult> CreateShareLink([FromBody] ShareRequest request, [FromServices] IConfiguration config)
     {
         var username = GetUsername();
         if (string.IsNullOrEmpty(username)) return Unauthorized();
@@ -419,7 +419,9 @@ public class FilesController : ControllerBase
 
         var shareLink = await _fileService.CreateShareLinkAsync(username, request.FilePath);
 
-        var url = $"{Request.Scheme}://{Request.Host}/api/shared/{shareLink.Token}";
+        // The proxy in front of the app reports http, also when the visitor uses https.
+        var publicUrl = config["PublicUrl"] is { Length: > 0 } address ? address.TrimEnd('/') : $"{Request.Scheme}://{Request.Host}";
+        var url = $"{publicUrl}/api/shared/{shareLink.Token}";
         return Ok(new { url });
     }
 
