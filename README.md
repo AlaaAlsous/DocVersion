@@ -213,6 +213,7 @@ I Azure används följande tjänster:
 ### Auth: api/login
 
 - `POST /api/login`
+- `GET /api/login/registration`
 - `POST /api/login/register`
 - `POST /api/login/refresh`
 - `POST /api/login/logout`
@@ -443,6 +444,7 @@ Skriptet kan köras från vilken mapp som helst och stannar om något steg missl
 | `PublicUrl` | Appens adress, som länken i mejlet för glömt lösenord pekar på |
 | `ClientIpHeader` | Headern där en proxy framför appen skickar besökarens IP-adress, så att inloggningsgränsen räknas per besökare. Utelämna den utan proxy |
 | `Smtp__UserName`, `Smtp__Password` | Valfritt, för glömt lösenord |
+| `ADMIN_API_KEY` | Valfritt, nyckeln för App Admin (minst 32 tecken). Utan den är admin-delen avstängd |
 
 Filerna sparas i `/app/Data/files` (`Storage__Path`). Utan volym försvinner de vid nästa deploy. Tabellerna skapas när appen startar.
 
@@ -457,6 +459,13 @@ Remove-Item Env:DATABASE_URL
 
 Adressen behöver ingen databas. Den talar bara om att PostgreSQL ska användas.
 
+#### Styra appen från App Admin
+
+Med `ADMIN_API_KEY` startar en admin-del på port `8090`. Där kan App Admin läsa status, ändra lagringsgränser, öppna eller stänga för nya konton och skapa inbjudningskoder som fungerar en gång i 7 dagar.
+
+- Porten ska bara nås inom serverns interna nätverk. Lägg den aldrig under **Ports Exposes** eller **Port Mappings** i Coolify.
+- Tills en inställning ändras från App Admin är nya konton öppna för alla, och lagringsgränserna i konfigurationen gäller. Därefter gäller de sparade värdena i databasen, även efter en omstart.
+
 ---
 
 ## Konfiguration
@@ -470,7 +479,7 @@ I Azure läser servern hemligheter från Azure Key Vault (`KeyVaultUrl` i `appse
 
 Lokalt (development) är `KeyVaultUrl` tom, och samma värden läses från `appsettings.Development.json` i stället. När `DATABASE_URL` finns används inte Key Vault, se [Egen server med Docker](#egen-server-med-docker).
 
-Varje användare får lagra 1024 MB. Alla versioner räknas, även för filer i papperskorgen. Gränsen ändras med `Storage:MaxMegabytesPerUser` i `appsettings.json`, eller med `Storage__MaxMegabytesPerUser` i App Service.
+Varje användare får lagra 1024 MB, och alla användare tillsammans 5120 MB (`Storage:MaxMegabytesTotal`). Alla versioner räknas, även för filer i papperskorgen. Gränsen per användare ändras med `Storage:MaxMegabytesPerUser` i `appsettings.json`, eller med `Storage__MaxMegabytesPerUser` i App Service.
 
 ### E-post för glömt lösenord
 
