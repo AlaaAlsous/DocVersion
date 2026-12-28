@@ -19,23 +19,30 @@ public class LoginController : ControllerBase
 {
     private const int MaxEmailLength = 254;
     private const int MinPasswordLength = 8;
+    private const string WrongCodeMessage = "The invite code is not correct.";
 
     private readonly AppDbContext _db;
     private readonly IPasswordHasher<UserAccount> _passwordHasher;
     private readonly JwtService _jwtService;
     private readonly PasswordResetMailer _resetMailer;
+    private readonly SettingsService _settings;
+    private readonly InviteService _invites;
 
     public LoginController(
         AppDbContext db,
         IPasswordHasher<UserAccount> passwordHasher,
         JwtService jwtService,
-        PasswordResetMailer resetMailer
+        PasswordResetMailer resetMailer,
+        SettingsService settings,
+        InviteService invites
     )
     {
         _db = db;
         _passwordHasher = passwordHasher;
         _jwtService = jwtService;
         _resetMailer = resetMailer;
+        _settings = settings;
+        _invites = invites;
     }
 
     [HttpPost]
@@ -56,9 +63,25 @@ public class LoginController : ControllerBase
         return Ok(CreateAuthResponse(user));
     }
 
-    [HttpPost("register")]
-    public async Task<IActionResult> Register([FromBody] AuthRequest request)
+    [HttpGet("registration")]
+    [EnableRateLimiting(AuthSetup.SessionPolicy)]
+    public async Task<IActionResult> GetRegistration()
     {
+        var mode = (await _settings.GetAsync()).Registration;
+        return Ok(new { CodeRequired = mode == RegistrationMode.Code, Closed = mode == RegistrationMode.Closed });
+    }
+
+    [HttpPost("register")]
+    public async Task<IActionResult> Register([FromBody] RegisterRequest request)
+    {
+        var mode = (await _settings.GetAsync()).Registration;
+        if (mode is not (RegistrationMode.Open or RegistrationMode.Code))
+            return BadRequest(new { message = "New accounts are closed right now." });
+
+        var needsInvite = mode == RegistrationMode.Code;
+        if (needsInvite && !await _invites.IsUsableAsync(request.Code))
+            return BadRequest(new { message = WrongCodeMessage });
+
         var email = NormalizeEmail(request.Email);
         if (email is null || email.Length > MaxEmailLength)
             return BadRequest(new { message = "Email must be a valid email address." });
@@ -78,11 +101,17 @@ public class LoginController : ControllerBase
 
         user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
 
-        _db.UserAccounts.Add(user);
-
         try
         {
-            await _db.SaveChangesAsync();
+            if (!needsInvite)
+            {
+                _db.UserAccounts.Add(user);
+                await _db.SaveChangesAsync();
+            }
+            else if (!await _invites.TryAddUserAsync(user, request.Code))
+            {
+                return BadRequest(new { message = WrongCodeMessage });
+            }
         }
         catch (DbUpdateException)
         {
@@ -258,6 +287,7 @@ public class LoginController : ControllerBase
     }
 
     public record AuthRequest(string Email, string Password);
+    public record RegisterRequest(string Email, string Password, string? Code = null);
     public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
     public record ForgotPasswordRequest(string Email);
     public record ResetPasswordRequest(string Token, string NewPassword);

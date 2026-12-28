@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using DocVersion.Server.Admin;
 using DocVersion.Server.Services;
 using DocVersion.Server.Security;
 using DocVersion.Server.Hubs;
@@ -95,6 +96,10 @@ builder.Services.AddSignalR();
 builder.Services.AddScoped<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
 builder.Services.AddScoped<JwtService>();
 builder.Services.AddScoped<FileService>();
+builder.Services.AddScoped<SettingsService>();
+builder.Services.AddScoped<InviteService>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddHostedService<AdminApi>();
 var storagePath = builder.Configuration["Storage:Path"];
 if (!string.IsNullOrEmpty(storagePath))
     builder.Services.AddSingleton<FileStorage>(new DiskFileStorage(storagePath));

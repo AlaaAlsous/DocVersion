@@ -28,6 +28,10 @@ public class FilePathException : Exception
     public static FilePathException StorageFull(long maxMegabytes) =>
         new($"Your storage is full ({maxMegabytes} MB). Delete files and empty the recycle bin to free space.",
             StatusCodes.Status507InsufficientStorage);
+
+    public static FilePathException AppStorageFull() =>
+        new("The app's storage is full, so nothing new can be saved right now. Your saved files still work.",
+            StatusCodes.Status507InsufficientStorage);
 }
 
 public class FilePathExceptionFilter : ExceptionFilterAttribute

@@ -18,20 +18,23 @@ public class FileService
     private readonly IHubContext<EventsHub> _hub;
     private readonly FileStorage _blob;
     private readonly ILogger<FileService> _logger;
-    private readonly long _maxMegabytesPerUser;
+    private readonly SettingsService _settings;
+
+    // Lets one version be saved at a time, so that simultaneous uploads cannot pass a storage limit together.
+    private static readonly SemaphoreSlim QuotaLock = new(1, 1);
 
     private const int ShareLinkDays = 30;
 
     // FileHistories.FilePath holds 450 characters, and deleting a folder adds ".bin/<32 characters>/" to the path.
     private const int MaxPathLength = 450 - 38;
 
-    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, FileStorage blob, ILogger<FileService> logger, IConfiguration config)
+    public FileService(AppDbContext dbContext, IHubContext<EventsHub> hub, FileStorage blob, ILogger<FileService> logger, SettingsService settings)
     {
         _dbContext = dbContext;
         _hub = hub;
         _blob = blob;
         _logger = logger;
-        _maxMegabytesPerUser = config.GetValue("Storage:MaxMegabytesPerUser", 1024L);
+        _settings = settings;
     }
 
     private static readonly HashSet<string> IgnoredFiles = new(StringComparer.OrdinalIgnoreCase)
@@ -448,7 +451,9 @@ public class FileService
                 return;
             }
 
-            await AddVersionAsync(username, filename, historyPath, cts);
+            await QuotaLock.WaitAsync(cts);
+            try { await AddVersionAsync(username, filename, historyPath, cts); }
+            finally { QuotaLock.Release(); }
         }
         catch
         {
@@ -466,18 +471,25 @@ public class FileService
         const int maxAttempts = 5;
         var props = await _blob.GetPropertiesAsync(username, historyPath, cts);
 
+        var size = props?.ContentLength ?? 0;
+
+        var limits = await _settings.GetAsync(cts);
         var usedBytes = await _dbContext.FileHistories
             .Where(f => f.Username == username)
             .SumAsync(f => f.SizeBytes, cts);
-        if (usedBytes + (props?.ContentLength ?? 0) > _maxMegabytesPerUser * 1024 * 1024)
-            throw FilePathException.StorageFull(_maxMegabytesPerUser);
+        if (usedBytes + size > limits.StorageBytesPerUser)
+            throw FilePathException.StorageFull(limits.StorageBytesPerUser / (1024 * 1024));
+
+        var totalBytes = await _dbContext.FileHistories.SumAsync(f => f.SizeBytes, cts);
+        if (totalBytes + size > limits.StorageBytesTotal)
+            throw FilePathException.AppStorageFull();
 
         var newVersion = new FileHistory
         {
             Username = username,
             FilePath = filename,
             StoragePath = $"{username}/{historyPath}",
-            SizeBytes = props?.ContentLength ?? 0,
+            SizeBytes = size,
             CreatedAt = DateTime.UtcNow
         };
         _dbContext.FileHistories.Add(newVersion);
