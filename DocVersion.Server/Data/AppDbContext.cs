@@ -12,5 +12,7 @@ public class AppDbContext : DbContext
     public DbSet<UserAccount> UserAccounts { get; set; }
     public DbSet<ShareLink> ShareLinks { get; set; }
     public DbSet<BinItem> BinItems { get; set; }
+    public DbSet<AppSettings> AppSettings { get; set; }
+    public DbSet<Invite> Invites { get; set; }
 
 }
