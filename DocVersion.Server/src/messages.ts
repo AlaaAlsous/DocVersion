@@ -17,6 +17,13 @@ export function showModalSuccess(message: string) {
   dom.modalError.classList.remove("hidden");
 }
 
+// Stays until the window changes, unlike an error.
+export function showModalNotice(message: string) {
+  clearModalError();
+  dom.modalError.textContent = message;
+  dom.modalError.classList.remove("hidden");
+}
+
 export function showModalError(message: string) {
   clearModalError();
   dom.modalError.textContent = message;

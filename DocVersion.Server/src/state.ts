@@ -5,6 +5,7 @@ export const dom = {
   modalTitle: document.getElementById("modalTitle") as any,
   modalUserName: document.getElementById("modalUserName") as any,
   modalPassword: document.getElementById("modalPassword") as any,
+  modalCode: document.getElementById("modalCode") as any,
   modalSubmit: document.getElementById("modalSubmit") as any,
   modalModeToggle: document.getElementById("modalModeToggle") as any,
   forgotPasswordBtn: document.getElementById("forgotPasswordBtn") as any,
@@ -69,6 +70,7 @@ export const dom = {
 };
 
 export const state = {
+  registration: { codeRequired: false, closed: false },
   authMode: "login" as "login" | "register" | "forgot",
   resetToken: "",
   connection: null as any,

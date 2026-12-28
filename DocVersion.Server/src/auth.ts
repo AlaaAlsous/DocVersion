@@ -3,6 +3,7 @@ import {
   clearErrorMessage,
   clearModalError,
   showModalError,
+  showModalNotice,
   showModalSuccess,
 } from "./messages";
 import { getServerMessage } from "./utils";
@@ -104,14 +105,38 @@ function applyAuthModeUi() {
     dom.modalModeToggle,
     isLoginMode ? "Create Account" : "Back to Sign In",
   );
-  dom.modalPassword.style.display = state.authMode === "forgot" ? "none" : "";
-  dom.forgotPasswordBtn.style.display = isLoginMode ? "" : "none";
+  const isRegisterMode = state.authMode === "register";
+  const isClosed = isRegisterMode && state.registration.closed;
+  const showWhen = (element: HTMLElement, isShown: boolean) => {
+    element.style.display = isShown ? "" : "none";
+  };
+  showWhen(dom.modalUserName, !isClosed);
+  showWhen(dom.modalPassword, !isClosed && state.authMode !== "forgot");
+  showWhen(dom.modalCode, isRegisterMode && !isClosed && state.registration.codeRequired);
+  showWhen(dom.modalSubmit, !isClosed);
+  showWhen(dom.forgotPasswordBtn, isLoginMode);
+  if (isClosed) showModalNotice("New accounts are closed right now.");
+}
+
+async function loadRegistration() {
+  try {
+    const response = await fetch("/api/login/registration");
+    if (!response.ok) return;
+    const wasClosed = state.registration.closed;
+    state.registration = await response.json();
+    if (state.authMode !== "register") return;
+    if (wasClosed) clearModalError();
+    applyAuthModeUi();
+  } catch (error) {
+    console.error("Registration status error:", error);
+  }
 }
 
 export function toggleAuthMode() {
   state.authMode = state.authMode === "login" ? "register" : "login";
   clearModalError();
   applyAuthModeUi();
+  if (state.authMode === "register") void loadRegistration();
 }
 
 export function setAuthMode(mode: typeof state.authMode) {
@@ -423,9 +448,14 @@ export async function login() {
 export async function register() {
   const email = dom.modalUserName.value.trim();
   const password = dom.modalPassword.value.trim();
+  const code = state.registration.codeRequired ? dom.modalCode.value.trim() : "";
 
   if (!email || !password) {
     showModalError("Email and password are required");
+    return;
+  }
+  if (state.registration.codeRequired && !code) {
+    showModalError("Invite code is required");
     return;
   }
 
@@ -435,7 +465,7 @@ export async function register() {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, code }),
     });
   } catch (error) {
     console.error("Register error:", error);
@@ -450,6 +480,8 @@ export async function register() {
         ? "Too many attempts. Try again in a minute."
         : (data.message ?? "Could not create account"),
     );
+    // The setting may have changed while the form was open.
+    if (response.status === 400) void loadRegistration();
     return;
   }
 
@@ -459,6 +491,7 @@ export async function register() {
     showModalError("Invalid register response");
     return;
   }
+  dom.modalCode.value = "";
 
   storeTokens(token);
   localStorage.setItem("username", email);
