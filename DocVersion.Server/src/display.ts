@@ -38,6 +38,43 @@ function makeRowKeyboardFriendly(row: HTMLElement) {
   });
 }
 
+function closeActions(except?: HTMLElement) {
+  dom.fileList.querySelectorAll(".item-actions.open").forEach((actions: HTMLElement) => {
+    if (actions !== except) actions.classList.remove("open");
+  });
+}
+
+document.addEventListener("click", () => closeActions());
+
+// Hovering or tabbing to the buttons shows them with CSS. A touch screen has neither, so there a tap does it.
+function createActions(buttons: HTMLElement[]): HTMLElement {
+  const actions = document.createElement("div");
+  actions.className = "item-actions";
+
+  const buttonGroup = document.createElement("div");
+  buttonGroup.className = "item-buttons";
+  buttonGroup.append(...buttons);
+
+  const moreBtn = document.createElement("button");
+  moreBtn.type = "button";
+  moreBtn.className = "item-more";
+  moreBtn.textContent = "⋮";
+  moreBtn.tabIndex = -1;
+  moreBtn.setAttribute("aria-label", "Show actions");
+  moreBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeActions(actions);
+    actions.classList.toggle("open");
+  });
+  actions.addEventListener("pointerleave", (event) => {
+    // A finger also leaves when it is lifted.
+    if (event.pointerType === "mouse") closeActions();
+  });
+
+  actions.append(buttonGroup, moreBtn);
+  return actions;
+}
+
 function focusFirstRowAfterKeyboardOpen() {
   if (!openedWithKeyboard) return;
   openedWithKeyboard = false;
@@ -149,7 +186,6 @@ export function renderFileList() {
   sortedItems.forEach(([name, metadata]: [string, { file: boolean }]) => {
     const listItem = document.createElement("li");
     const itemLabel = document.createElement("span");
-    const buttonGroup = document.createElement("div");
     const downloadBtn = document.createElement("button");
     const delBtn = document.createElement("button");
     const historyBtn = document.createElement("button");
@@ -162,8 +198,6 @@ export function renderFileList() {
     const labelText = document.createElement("span");
     labelText.className = "item-label-text";
     itemLabel.appendChild(labelText);
-
-    buttonGroup.classList.add("item-actions");
 
     delBtn.textContent = "";
     delBtn.classList.add("icon-btn", "icon-btn-delete");
@@ -289,7 +323,6 @@ export function renderFileList() {
         }
         hideSpinner();
       });
-      buttonGroup.append(downloadBtn, historyBtn, renameBtn, delBtn);
     } else {
       listItem.classList.add("folder");
       labelText.textContent = name;
@@ -303,10 +336,10 @@ export function renderFileList() {
         hideSpinner();
         focusFirstRowAfterKeyboardOpen();
       });
-      buttonGroup.append(downloadBtn, metaBtn, renameBtn, delBtn);
     }
 
-    listItem.append(itemLabel, buttonGroup);
+    const infoBtn = metadata.file ? historyBtn : metaBtn;
+    listItem.append(itemLabel, createActions([downloadBtn, infoBtn, renameBtn, delBtn]));
     makeRowKeyboardFriendly(listItem);
     dom.fileList.appendChild(listItem);
   });

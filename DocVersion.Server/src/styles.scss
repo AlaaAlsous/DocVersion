@@ -1102,9 +1102,45 @@ body,
 .item-actions {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
   margin-left: auto;
   flex-shrink: 0;
+}
+
+// Still reachable with Tab, which display: none would prevent.
+@mixin collapsed {
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.item-buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  .item-actions:not(.open, :hover, :has(:focus-visible)) & {
+    @include collapsed;
+  }
+
+  // A touch screen keeps :hover after a tap, so a second tap would not close the buttons.
+  @media (hover: none) {
+    .item-actions:not(.open, :has(:focus-visible)) & {
+      @include collapsed;
+    }
+  }
+}
+
+#file-list li .item-more {
+  width: 28px;
+  margin-left: 0.35rem;
+  height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--gh-muted);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 #quickActions {
