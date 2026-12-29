@@ -126,7 +126,8 @@ I Azure används följande tjänster:
 - Navigera in i mappar och tillbaka med `..`
 - Sökfunktion med inline-sökfält (togglas via förstoringsglaset)
 - Brödsmulestig (explorer path) visar aktuell mapp
-- Långa filnamn trunkeras med `…` — knapprader hålls på en rad
+- Långa filnamn trunkeras med `…`
+- Knapparna på varje rad visas när man pekar eller trycker på `⋮`, så att filnamnet får plats
 - Active state-markering med blå vänsterkant
 - Explorer tar minst 40 % av höjden, historik och metadata högst 35 % var. Räcker inte höjden till blir historiken lägre. Det som inte används går till Explorer
 
