@@ -114,6 +114,7 @@ I Azure används följande tjänster:
 - Registrera konto med validering
 - Refresh token-flöde (automatisk tokenuppdatering)
 - Meny under användarens e-post med lösenordsbyte och en hjälpsida om hur appen används
+- Visa hur mycket lagring man har och använder, i samma meny
 - Byta lösenord, vilket loggar ut andra enheter
 - Återställa glömt lösenord med en länk via e-post
 - Logout och token-invalidation (RefreshTokenVersion)
@@ -224,6 +225,7 @@ I Azure används följande tjänster:
 ### Filer: api/files och api/items
 
 - `GET /api/files`
+- `GET /api/storage`
 - `GET /api/items/{path}`
 - `HEAD /api/items/{path}`
 - `POST /api/items/{path}`
