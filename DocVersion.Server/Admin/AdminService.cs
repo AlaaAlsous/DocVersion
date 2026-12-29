@@ -1,12 +1,18 @@
 using System.Text.Json;
 using DocVersion.Server.Data;
 using DocVersion.Server.Models;
+using DocVersion.Server.Security;
 using DocVersion.Server.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace DocVersion.Server.Admin;
 
-public class AdminService(AppDbContext db, SettingsService settingsService, InviteService invites)
+public class AdminService(
+    AppDbContext db,
+    SettingsService settingsService,
+    InviteService invites,
+    AccountSessions sessions,
+    FileStorage storage)
 {
     public const string UnsupportedError = "unsupported";
     public const string InvalidError = "invalid_request";
@@ -70,6 +76,50 @@ public class AdminService(AppDbContext db, SettingsService settingsService, Invi
     }
 
     public Task DeleteInviteAsync(Guid id) => invites.DeleteAsync(id);
+
+    public async Task<IEnumerable<AdminAccount>> GetAccountsAsync()
+    {
+        var accounts = await db.UserAccounts
+            .OrderByDescending(u => u.CreatedAt)
+            .Select(u => new
+            {
+                u.Id,
+                u.Email,
+                u.CreatedAt,
+                StorageBytes = db.FileHistories.Where(f => f.Username == u.Email).Sum(f => f.SizeBytes)
+            })
+            .ToListAsync();
+
+        return accounts.Select(a => new AdminAccount(a.Id.ToString(), a.Email, AsUtc(a.CreatedAt), a.StorageBytes));
+    }
+
+    public async Task DeleteAccountAsync(long id)
+    {
+        var email = await db.UserAccounts.Where(u => u.Id == id).Select(u => u.Email).SingleOrDefaultAsync();
+        if (email is null)
+            return;
+
+        await sessions.RunClosedAsync(email, async () =>
+        {
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(() => DeleteRowsAsync(id, email));
+
+            // The email may belong to a new account by now.
+            if (!await db.UserAccounts.AnyAsync(u => u.Email == email))
+                await storage.DeleteAllAsync(email);
+        });
+    }
+
+    private async Task DeleteRowsAsync(long id, string email)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        if (await db.UserAccounts.Where(u => u.Id == id).ExecuteDeleteAsync() == 0)
+            return;
+
+        await db.FileHistories.Where(f => f.Username == email).ExecuteDeleteAsync();
+        await db.ShareLinks.Where(s => s.Username == email).ExecuteDeleteAsync();
+        await db.BinItems.Where(b => b.Username == email).ExecuteDeleteAsync();
+        await transaction.CommitAsync();
+    }
 
     private static string? Apply(AppSettings settings, JsonElement changes)
     {

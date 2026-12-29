@@ -6,6 +6,8 @@ public record AdminUsage(int Accounts, int NewAccounts, long StorageBytes, long 
 
 public record AdminStatus(AdminSettings Settings, AdminUsage Usage);
 
+public record AdminAccount(string Id, string Name, DateTime CreatedAt, long StorageBytes);
+
 public record AdminInvite(Guid Id, string Note, DateTime CreatedAt, DateTime ExpiresAt, DateTime? UsedAt);
 
 public record AdminInviteCreated(string Code, DateTime ExpiresAt);
