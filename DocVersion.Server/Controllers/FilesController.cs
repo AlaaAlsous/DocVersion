@@ -65,6 +65,16 @@ public class FilesController : ControllerBase
         return Ok(files);
     }
 
+    [HttpGet("/api/storage")]
+    public async Task<IActionResult> GetStorage()
+    {
+        var username = GetUsername();
+        if (string.IsNullOrEmpty(username)) return Unauthorized();
+
+        var (usedBytes, limitBytes) = await _fileService.GetStorageAsync(username, HttpContext.RequestAborted);
+        return Ok(new { usedBytes, limitBytes });
+    }
+
     [HttpGet("{**filename}")]
     [HttpGet("/api/items/{**filename}")]
     public async Task<IActionResult> GetFileContent(string filename)

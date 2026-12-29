@@ -466,6 +466,14 @@ public class FileService
         await _blob.CopyAsync(username, historyPath, filename);
     }
 
+    public async Task<(long UsedBytes, long LimitBytes)> GetStorageAsync(string username, CancellationToken cts = default) =>
+        (await GetUsedBytesAsync(username, cts), (await _settings.GetAsync(cts)).StorageBytesPerUser);
+
+    private Task<long> GetUsedBytesAsync(string username, CancellationToken cts) =>
+        _dbContext.FileHistories
+            .Where(f => f.Username == username)
+            .SumAsync(f => f.SizeBytes, cts);
+
     private async Task AddVersionAsync(string username, string filename, string historyPath, CancellationToken cts)
     {
         const int maxAttempts = 5;
@@ -474,9 +482,7 @@ public class FileService
         var size = props?.ContentLength ?? 0;
 
         var limits = await _settings.GetAsync(cts);
-        var usedBytes = await _dbContext.FileHistories
-            .Where(f => f.Username == username)
-            .SumAsync(f => f.SizeBytes, cts);
+        var usedBytes = await GetUsedBytesAsync(username, cts);
         if (usedBytes + size > limits.StorageBytesPerUser)
             throw FilePathException.StorageFull(limits.StorageBytesPerUser / (1024 * 1024));
 
