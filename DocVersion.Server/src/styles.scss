@@ -361,6 +361,44 @@ body,
   white-space: nowrap;
 }
 
+.user-storage {
+  margin-bottom: 0.25rem;
+  padding: 0.45rem 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--gh-border);
+
+  p {
+    margin: 0;
+    color: var(--gh-text);
+    font-size: 0.82rem;
+    font-weight: 500;
+  }
+
+  span {
+    color: var(--gh-muted);
+    font-size: 0.72rem;
+  }
+
+  &.nearly-full #userStorageFill {
+    background: var(--gh-danger);
+  }
+}
+
+.user-storage-bar {
+  height: 6px;
+  margin: 0.4rem 0 0.35rem;
+  border-radius: 3px;
+  background: var(--gh-divider-soft);
+  overflow: hidden;
+}
+
+#userStorageFill {
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--gh-accent);
+  transition: width 0.2s ease;
+}
+
 #userAvatar {
   display: inline-flex;
   align-items: center;

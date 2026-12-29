@@ -1,5 +1,9 @@
 import { dom } from "./state";
 import { openPasswordModal } from "./password";
+import { fetchWithAuth } from "./auth";
+import { formatBytes } from "./utils";
+
+const NEARLY_FULL_PERCENT = 90;
 
 function isMenuOpen() {
   return !dom.userMenu.hidden;
@@ -10,12 +14,38 @@ export function closeUserMenu() {
   dom.currentUser.setAttribute("aria-expanded", "false");
 }
 
+function showStorage(text: string, percent = 0) {
+  dom.userStorageText.textContent = text;
+  dom.userStorageFill.style.width = `${percent}%`;
+  dom.userStorage.classList.toggle("nearly-full", percent >= NEARLY_FULL_PERCENT);
+}
+
+const formatStorage = (bytes: number) => formatBytes(bytes).replace(".00", "");
+
+async function loadStorage() {
+  showStorage("Loading storage…");
+  try {
+    const response = await fetchWithAuth("/api/storage");
+    if (!response.ok) throw new Error(`Status ${response.status}`);
+
+    const { usedBytes, limitBytes } = await response.json();
+    showStorage(
+      `${formatStorage(usedBytes)} of ${formatStorage(limitBytes)} used`,
+      Math.min((usedBytes / limitBytes) * 100, 100),
+    );
+  } catch (error) {
+    console.error("Storage error:", error);
+    showStorage("Could not load storage");
+  }
+}
+
 function openUserMenu() {
   dom.userMenuEmail.textContent = dom.userName.textContent;
   dom.userMenuAvatar.textContent = dom.userAvatar.textContent;
   dom.userMenu.hidden = false;
   dom.currentUser.setAttribute("aria-expanded", "true");
   dom.changePasswordBtn.focus();
+  void loadStorage();
 }
 
 export function openHelp() {
