@@ -128,7 +128,7 @@ I Azure används följande tjänster:
 - Brödsmulestig (explorer path) visar aktuell mapp
 - Långa filnamn trunkeras med `…` — knapprader hålls på en rad
 - Active state-markering med blå vänsterkant
-- Explorer tar minst 40 % av höjden, historik högst 35 % och metadata högst 25 %. Det som inte används går till Explorer
+- Explorer tar minst 40 % av höjden, historik och metadata högst 35 % var. Räcker inte höjden till blir historiken lägre. Det som inte används går till Explorer
 
 ### Fil- och mapphantering
 
