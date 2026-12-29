@@ -3,7 +3,7 @@ import { showErrorMessage } from "./messages";
 import { getFiles, loadFile } from "./files";
 import { closeFileHistory, getFilesHistory } from "./history";
 import { setFileContentHeader } from "./preview";
-import { getFreshToken } from "./auth";
+import { fetchWithAuth, getFreshToken } from "./auth";
 
 const RETRY_DELAY_MS = 30000;
 let latestStart = 0;
@@ -121,6 +121,11 @@ function refreshAfterReconnect() {
   }
 }
 
+// A removed account loses its connection. Any request that is refused with 401 also logs out.
+function logoutIfRemoved() {
+  fetchWithAuth("/api/files").catch(() => {});
+}
+
 export async function startSignalR(isRetry = false) {
   const token = localStorage.getItem("jwt");
   if (!token) return false;
@@ -140,8 +145,10 @@ export async function startSignalR(isRetry = false) {
       accessTokenFactory: getFreshToken,
     })
     .withAutomaticReconnect({
-      nextRetryDelayInMilliseconds: (context: { previousRetryCount: number }) =>
-        Math.min(context.previousRetryCount * 5000, RETRY_DELAY_MS),
+      nextRetryDelayInMilliseconds: (context: { previousRetryCount: number }) => {
+        if (context.previousRetryCount > 0) logoutIfRemoved();
+        return Math.min(context.previousRetryCount * 5000, RETRY_DELAY_MS);
+      },
     })
     .build();
 

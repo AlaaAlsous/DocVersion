@@ -95,6 +95,7 @@ builder.Services.AddControllers();
 builder.Services.AddSignalR();
 builder.Services.AddScoped<IPasswordHasher<UserAccount>, PasswordHasher<UserAccount>>();
 builder.Services.AddScoped<JwtService>();
+builder.Services.AddSingleton<AccountSessions>();
 builder.Services.AddScoped<FileService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<InviteService>();
@@ -179,6 +180,7 @@ app.UseStaticFiles(new StaticFileOptions
 
 app.UseCors();
 app.UseAuthentication();
+app.UseAccountCheck();
 app.UseRateLimiter();
 app.UseAuthorization();
 

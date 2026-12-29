@@ -119,6 +119,13 @@ public abstract class FileStorage
         return list;
     }
 
+    public async Task DeleteAllAsync(string username, CancellationToken ct = default)
+    {
+        var prefix = GetFolderPrefix(username, null);
+        foreach (var name in await ListAllFilesRecursiveAsync(username, "", ct))
+            await DeleteAsync(username, name[prefix.Length..], ct);
+    }
+
     public async Task<List<(string Path, long Bytes, DateTimeOffset? Created, DateTimeOffset? Modified)>>
         ListAllWithPropertiesAsync(string username, string? folder = null, CancellationToken ct = default)
     {

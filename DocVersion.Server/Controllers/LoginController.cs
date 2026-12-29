@@ -27,6 +27,7 @@ public class LoginController : ControllerBase
     private readonly PasswordResetMailer _resetMailer;
     private readonly SettingsService _settings;
     private readonly InviteService _invites;
+    private readonly FileStorage _storage;
 
     public LoginController(
         AppDbContext db,
@@ -34,7 +35,8 @@ public class LoginController : ControllerBase
         JwtService jwtService,
         PasswordResetMailer resetMailer,
         SettingsService settings,
-        InviteService invites
+        InviteService invites,
+        FileStorage storage
     )
     {
         _db = db;
@@ -43,6 +45,7 @@ public class LoginController : ControllerBase
         _resetMailer = resetMailer;
         _settings = settings;
         _invites = invites;
+        _storage = storage;
     }
 
     [HttpPost]
@@ -121,6 +124,9 @@ public class LoginController : ControllerBase
 
             return Conflict(new { message = "User already exists." });
         }
+
+        // An interrupted removal can leave files behind, and a new account must never see them.
+        await _storage.DeleteAllAsync(email);
 
         return Ok(CreateAuthResponse(user));
     }
@@ -229,6 +235,7 @@ public class LoginController : ControllerBase
         var versionClaim = principal.FindFirstValue("rtv");
 
         return int.TryParse(versionClaim, out var tokenVersion) && tokenVersion == user?.RefreshTokenVersion
+            && principal.IsTokenFor(user.CreatedAt)
             ? user
             : null;
     }
@@ -276,6 +283,10 @@ public class LoginController : ControllerBase
         {
             var parsed = new MailAddress(candidate);
             if (!string.Equals(parsed.Address, candidate, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            // The email is also the name of the user's folder, so "a@b.com/docs" would open a folder of a@b.com.
+            if (parsed.Host.Contains('/'))
                 return null;
 
             return parsed.Address.ToLowerInvariant();
