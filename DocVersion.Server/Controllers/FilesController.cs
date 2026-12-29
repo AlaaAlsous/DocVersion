@@ -5,6 +5,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.SignalR;
 using DocVersion.Server.Services;
 using DocVersion.Server.Hubs;
+using DocVersion.Server.Security;
 using DocVersion.Core.Models;
 using DocVersion.Server.Models;
 
@@ -54,7 +55,11 @@ public class FilesController : ControllerBase
         if (string.IsNullOrEmpty(username)) return Unauthorized();
 
         if (recursive)
+        {
+            // Tells the sync client when the same email has become a new account.
+            Response.Headers["X-Account-Created"] = HttpContext.Features.Get<CurrentAccount>()?.CreatedAtSeconds.ToString();
             return new JsonResult(await _fileService.GetFileTreeAsync(username), FileTreeJsonOptions);
+        }
 
         var files = await _fileService.GetAllFilesAsync(username);
         return Ok(files);

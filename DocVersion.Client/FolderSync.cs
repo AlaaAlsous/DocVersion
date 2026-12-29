@@ -580,7 +580,11 @@ internal class FolderSync
 
     private async Task CompareWithServerAsync(bool isRunning, CancellationToken token)
     {
-        var serverItems = Program.ToFlatList(await Program.GetServerTreeAsync(_client, _serverUrl, token))
+        var (files, accountCreated) = await Program.GetServerTreeAsync(_client, _serverUrl, token);
+        if (_state.ForgetOtherAccount(accountCreated))
+            Program.MessageColor("This is a new account on the server. No local files are deleted.", ConsoleColor.Yellow);
+
+        var serverItems = Program.ToFlatList(files)
             .Where(item => !IsIgnored(item.Path))
             .ToDictionary(item => item.Path, item => item.Metadata);
         var serverPaths = serverItems.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -8,6 +8,8 @@ internal sealed class SyncState
 {
     private string? _path;
     private string? _savedJson;
+    private DateTime? _savedAt;
+    private long? _accountCreated;
 
     public Dictionary<string, SyncedFile> Files { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Folders { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -30,6 +32,8 @@ internal sealed class SyncState
 
             Files = new(data.Files, StringComparer.OrdinalIgnoreCase);
             Folders = new(data.Folders ?? [], StringComparer.OrdinalIgnoreCase);
+            _accountCreated = data.AccountCreated;
+            _savedAt = File.GetLastWriteTimeUtc(_path);
         }
         catch (JsonException)
         {
@@ -37,12 +41,34 @@ internal sealed class SyncState
         }
     }
 
+    // The same email can belong to a new, empty account after the old one was removed. The saved state must be
+    // forgotten then, or every file that the new account lacks would be deleted on this computer.
+    public bool ForgetOtherAccount(long? accountCreated)
+    {
+        if (accountCreated is not { } created)
+            return false;
+
+        // State from an older client has no account, but it cannot have been saved before its account existed.
+        var isOther = _accountCreated is { } known
+            ? known != created
+            : _savedAt < DateTimeOffset.FromUnixTimeSeconds(created).UtcDateTime;
+
+        if (isOther)
+        {
+            Files.Clear();
+            Folders.Clear();
+        }
+
+        _accountCreated = created;
+        return isOther;
+    }
+
     public void Save()
     {
         if (_path is null)
             return;
 
-        var json = JsonSerializer.Serialize(new StateData(Files, Folders));
+        var json = JsonSerializer.Serialize(new StateData(Files, Folders, _accountCreated));
         if (json == _savedJson)
             return;
 
@@ -52,5 +78,5 @@ internal sealed class SyncState
         _savedJson = json;
     }
 
-    private sealed record StateData(Dictionary<string, SyncedFile> Files, HashSet<string>? Folders);
+    private sealed record StateData(Dictionary<string, SyncedFile> Files, HashSet<string>? Folders, long? AccountCreated = null);
 }

@@ -84,7 +84,7 @@ class Program
         return 0;
     }
 
-    internal static async Task<Dictionary<string, FileMetadata>> GetServerTreeAsync(
+    internal static async Task<(Dictionary<string, FileMetadata> Files, long? AccountCreated)> GetServerTreeAsync(
         HttpClient client, string serverUrl, CancellationToken token = default)
     {
         var response = await client.GetAsync($"{serverUrl}/api/files?recursive=true", token);
@@ -98,7 +98,10 @@ class Program
             throw new Exception("The server does not list files in subfolders. Update DocVersion.Server first. Nothing was changed.");
 
         SkipForbiddenNames(files);
-        return files;
+
+        long? accountCreated = response.Headers.TryGetValues("X-Account-Created", out var values) &&
+                               long.TryParse(values.First(), out var created) ? created : null;
+        return (files, accountCreated);
     }
 
     private static void SkipForbiddenNames(Dictionary<string, FileMetadata> files, string parent = "")
@@ -129,7 +132,7 @@ class Program
     {
         MessageColor("Pulling files from server...", ConsoleColor.Blue);
 
-        var files = await GetServerTreeAsync(client, serverUrl);
+        var (files, accountCreated) = await GetServerTreeAsync(client, serverUrl);
         var flatServerFiles = ToFlatList(files).ToDictionary(entry => entry.Path, entry => entry.Metadata);
 
         var serverFilePaths = flatServerFiles.Where(entry => entry.Value.IsFile)
@@ -171,6 +174,7 @@ class Program
             }
         }
 
+        syncState.ForgetOtherAccount(accountCreated);
         RememberPulledItems(pulledItems, cwd);
         syncState.Save();
 
@@ -229,7 +233,7 @@ class Program
     {
         MessageColor("Pushing files to server...", ConsoleColor.Blue);
 
-        var serverFiles = await GetServerTreeAsync(client, serverUrl);
+        var (serverFiles, _) = await GetServerTreeAsync(client, serverUrl);
         var flatServerFiles = ToFlatList(serverFiles).ToDictionary(entry => entry.Path, entry => entry.Metadata);
 
         var localTree = FileHelper.GetFolderContent(cwd);
