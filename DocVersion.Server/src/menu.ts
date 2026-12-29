@@ -23,7 +23,7 @@ function showStorage(text: string, percent = 0) {
 const formatStorage = (bytes: number) => formatBytes(bytes).replace(".00", "");
 
 async function loadStorage() {
-  showStorage("Loading storage…");
+  showStorage("Loading…");
   try {
     const response = await fetchWithAuth("/api/storage");
     if (!response.ok) throw new Error(`Status ${response.status}`);
@@ -35,7 +35,7 @@ async function loadStorage() {
     );
   } catch (error) {
     console.error("Storage error:", error);
-    showStorage("Could not load storage");
+    showStorage("Could not load");
   }
 }
 

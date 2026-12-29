@@ -366,16 +366,17 @@ body,
   padding: 0.45rem 0.55rem 0.7rem;
   border-bottom: 1px solid var(--gh-border);
 
-  p {
+  h3 {
     margin: 0;
     color: var(--gh-text);
-    font-size: 0.82rem;
-    font-weight: 500;
+    font-size: 0.86rem;
+    font-weight: 600;
   }
 
   span {
     color: var(--gh-muted);
-    font-size: 0.72rem;
+    font-size: 0.75rem;
+    white-space: nowrap;
   }
 
   &.nearly-full #userStorageFill {
@@ -383,9 +384,16 @@ body,
   }
 }
 
+.user-storage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .user-storage-bar {
   height: 6px;
-  margin: 0.4rem 0 0.35rem;
+  margin-top: 0.45rem;
   border-radius: 3px;
   background: var(--gh-divider-soft);
   overflow: hidden;
