@@ -270,7 +270,7 @@ DocVersion.Client är ett verktyg du kör från kommandoraden (terminal) för at
 | `push`   | Gör servern till en kopia av mappen. Filer som inte finns lokalt flyttas till papperskorgen |
 | `sync`   | Synkar ändringar åt båda håll och fortsätter i realtid (SignalR)                             |
 
-När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen. Medan `sync` körs görs samma jämförelse var femte sekund, men då raderas filer som du tar bort lokalt även på servern. Mappar som heter `.history` eller `.bin` direkt i den synkade mappen hoppas över, eftersom servern använder de namnen själv.
+När `sync` startar laddas filer som du har skapat eller ändrat lokalt upp. Har samma fil ändrats på båda sidor behåller serverns version namnet, och din sparas som `namn (conflict datum tid)`. Filer som du har raderat lokalt medan `sync` var avstängt laddas ner igen. Tas kontot på servern bort ligger filerna kvar på datorn, och de laddas upp igen om ett nytt konto skapas med samma e-post. Medan `sync` körs görs samma jämförelse var femte sekund, men då raderas filer som du tar bort lokalt även på servern. Mappar som heter `.history` eller `.bin` direkt i den synkade mappen hoppas över, eftersom servern använder de namnen själv.
 
 Flyttar du en fil eller mapp medan `sync` körs följer versionshistoriken med. Filer på servern med namn som inte fungerar i Windows hoppas över med en varning tills du byter namn på dem på webben.
 
@@ -343,6 +343,7 @@ DocVersion/
    │  ├─ ShareLink.cs
    │  └─ BinItem.cs
    ├─ Security/
+   │  ├─ AccountSessions.cs
    │  ├─ AuthSetup.cs
    │  ├─ JwtOptions.cs
    │  ├─ JwtService.cs
@@ -461,8 +462,10 @@ Adressen behöver ingen databas. Den talar bara om att PostgreSQL ska användas.
 
 #### Styra appen från App Admin
 
-Med `ADMIN_API_KEY` startar en admin-del på port `8090`. Där kan App Admin läsa status, ändra lagringsgränser, öppna eller stänga för nya konton och skapa inbjudningskoder som fungerar en gång i 7 dagar.
+Med `ADMIN_API_KEY` startar en admin-del på port `8090`. Där kan App Admin läsa status, ändra lagringsgränser, öppna eller stänga för nya konton och skapa inbjudningskoder som fungerar en gång i 7 dagar. Där kan App Admin också lista kontona och ta bort dem.
 
+- Listan visar varje kontos e-postadress, när det skapades och hur mycket det lagrar. Lösenord, filnamn och innehåll visas aldrig.
+- Ett borttaget konto försvinner med alla filer, versioner, delningslänkar och papperskorgen. Personen loggas ut direkt på alla enheter, och pågående uppladdningar avbryts. Det går inte att ångra.
 - Porten ska bara nås inom serverns interna nätverk. Lägg den aldrig under **Ports Exposes** eller **Port Mappings** i Coolify.
 - Tills en inställning ändras från App Admin är nya konton öppna för alla, och lagringsgränserna i konfigurationen gäller. Därefter gäller de sparade värdena i databasen, även efter en omstart.
 
@@ -499,6 +502,7 @@ En annan leverantör väljs med `Smtp:Host` och `Smtp:Port`, och avsändaradress
 - JWT med validering av issuer, audience, lifetime och signing key
 - Refresh token i HttpOnly-cookie med SameSite=Strict
 - RefreshTokenVersion för revocation vid logout och lösenordsbyte
+- Varje anrop kontrollerar att kontot finns kvar, så inloggningar till ett borttaget konto slutar fungera direkt (`Security/AccountSessions.cs`)
 - Länkar för glömt lösenord gäller en gång och i 30 minuter, och högst ett mejl per adress skickas var femte minut
 - Content-Security-Policy och andra säkerhetsheaders (`Security/SecurityHeaders.cs`)
 - Rate limiter för inloggning, registrering och lösenordsbyte (10 requests/minut per IP-adress)
