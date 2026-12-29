@@ -516,7 +516,8 @@ body,
 }
 
 #metadataPane {
-  max-height: calc((100% - 1.6rem) * 0.25);
+  flex-shrink: 0;
+  max-height: calc((100% - 1.6rem) * 0.35);
 }
 
 #historyPane:has(> #file-history-box[style*="none"]),
